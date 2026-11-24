@@ -528,7 +528,9 @@ class _EditProfileSheet extends StatefulWidget {
 
 class _EditProfileSheetState extends State<_EditProfileSheet> {
   late final TextEditingController _nameController;
-  late String _country;
+  /// Null only when the user has no country stored at all.
+  String? _country;
+  late final List<String> _options;
   String? _cityId;
   bool _saving = false;
 
@@ -543,9 +545,10 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.user.name);
-    _country = _countries.contains(widget.user.country)
-        ? widget.user.country
-        : _countries.first;
+    // never pre-select another country: a stored country outside the list is
+    // offered as the first option and stays selected
+    _options = countryOptionsFor(widget.user.country, _countries);
+    _country = widget.user.country.isEmpty ? null : widget.user.country;
     // keep the saved city only if the country shown is the user's own
     _cityId = _country == widget.user.country ? widget.user.cityId : null;
   }
@@ -556,12 +559,18 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     super.dispose();
   }
 
+  String? get _countryCode => profileCountryCode(
+        chosenCountry: _country ?? widget.user.country,
+        storedCountry: widget.user.country,
+        storedCode: widget.user.countryCode,
+      );
+
   Future<void> _save() async {
     setState(() => _saving = true);
     await UserService().updateProfile(
       name: _nameController.text.trim(),
-      country: _country,
-      countryCode: countryCodeForName(_country),
+      country: _country ?? widget.user.country,
+      countryCode: _countryCode,
       cityId: _cityId,
     );
     if (mounted) Navigator.pop(context);
@@ -621,7 +630,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 contentPadding:
                     EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               ),
-              items: _countries
+              items: _options
                   .map(
                     (c) => DropdownMenuItem(
                       value: c,
@@ -648,7 +657,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
             ),
             const SizedBox(height: 12),
             CityPicker(
-              countryCode: countryCodeForName(_country),
+              countryCode: _countryCode,
               value: _cityId,
               onChanged: (id) => setState(() => _cityId = id),
               decoration: const InputDecoration(

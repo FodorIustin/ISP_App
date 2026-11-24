@@ -29,4 +29,24 @@ void main() {
     expect(countryCodeForName('Atlantis'), isNull);
     expect(countryCodeForName(null), isNull);
   });
+
+  group('profile edit sheet (stored country outside the list)', () {
+    const list = ['Albania', 'Romania'];
+
+    test('the stored country is offered first, not replaced by Albania', () {
+      expect(countryOptionsFor('Cambodia', list), ['Cambodia', 'Albania', 'Romania']);
+      expect(countryOptionsFor('Romania', list), list);
+      expect(countryOptionsFor('', list), list);
+    });
+
+    test('keeping the stored country keeps the stored code', () {
+      expect(profileCountryCode(chosenCountry: 'Cambodia', storedCountry: 'Cambodia', storedCode: 'KH'), 'KH');
+      expect(profileCountryCode(chosenCountry: 'Cambodia', storedCountry: 'Cambodia', storedCode: null), isNull);
+      expect(profileCountryCode(chosenCountry: 'Romania', storedCountry: 'Romania', storedCode: null), 'RO');
+    });
+
+    test('choosing a new country takes its code from the table', () {
+      expect(profileCountryCode(chosenCountry: 'Romania', storedCountry: 'Cambodia', storedCode: 'KH'), 'RO');
+    });
+  });
 }
