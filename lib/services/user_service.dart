@@ -75,12 +75,16 @@ class UserService {
   Future<void> updateProfile({
     required String name,
     required String country,
+    required String? countryCode,
+    required String? cityId,
   }) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     await _db.collection('users').doc(uid).update({
       'name': name,
       'country': country,
+      'countryCode': countryCode,
+      'cityId': cityId,
     });
   }
 }

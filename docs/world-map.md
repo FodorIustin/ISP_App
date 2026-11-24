@@ -9,7 +9,7 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 1 | Map data (offline build script, assets) | done |
 | 2 | Map UI with sample data | done |
 | 3 | Performance pass on a physical iPhone | **pending on device** (benchmark ready, see below) |
-| 4 | City in registration and profile | in progress |
+| 4 | City in registration and profile | done (backfill script not run yet) |
 | 5 | Realtime presence + aggregation (Firebase) | not started |
 | 6 | Wire the map to Firebase | not started |
 | 7 | Wrap-up | not started |
@@ -38,6 +38,33 @@ cd ../.. && flutter test test/map # checks the assets still match the app
 ```
 
 `scripts/map/source/` and `scripts/map/node_modules/` are gitignored.
+
+## City on the user (Phase 4)
+
+`users/{uid}` gets two fields next to `country` (English name, unchanged: the
+leaderboard, chats and `/country/:name` still use it):
+
+- `countryCode`: ISO alpha-2 (`lib/services/country_codes.dart` for the 17
+  registration countries; tested against the map's names).
+- `cityId`: a Natural Earth id from `assets/map/cities.json`, or `null` for
+  "Other / prefer not to say" (also for anyone who skips it). Names and positions
+  always come from the asset, never from the user document.
+
+`lib/widgets/city_picker.dart` is self-contained (country code + cityId in, cityId
+out) for the rebuilt sign-up later. Registration and profile edit write both fields;
+changing the country resets the city.
+
+Existing users have no `countryCode` until the backfill runs (**not run yet; only
+when agreed**, it writes to production):
+
+```bash
+cd scripts
+node backfill-country-codes.js           # dry run: prints what would change
+node backfill-country-codes.js --write   # applies it
+```
+
+Known quirk (not changed): the profile edit sheet pre-selects Albania when a user's
+country is not one of the 17, and saving then overwrites it.
 
 <!-- Phase 7 completes: data model, privacy rules and where they are enforced,
      presence design, open questions. -->

@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_user.dart';
 import '../models/lesson.dart';
 import '../screens/leaderboard_screen.dart' show getCountryFlag;
+import '../services/country_codes.dart';
+import '../widgets/city_picker.dart';
 import '../services/auth_service.dart';
 import '../services/lesson_service.dart';
 import '../services/user_service.dart';
@@ -527,6 +529,7 @@ class _EditProfileSheet extends StatefulWidget {
 class _EditProfileSheetState extends State<_EditProfileSheet> {
   late final TextEditingController _nameController;
   late String _country;
+  String? _cityId;
   bool _saving = false;
 
   static const _countries = [
@@ -543,6 +546,8 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     _country = _countries.contains(widget.user.country)
         ? widget.user.country
         : _countries.first;
+    // keep the saved city only if the country shown is the user's own
+    _cityId = _country == widget.user.country ? widget.user.cityId : null;
   }
 
   @override
@@ -556,6 +561,8 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     await UserService().updateProfile(
       name: _nameController.text.trim(),
       country: _country,
+      countryCode: countryCodeForName(_country),
+      cityId: _cityId,
     );
     if (mounted) Navigator.pop(context);
   }
@@ -632,8 +639,23 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                   )
                   .toList(),
               onChanged: (v) {
-                if (v != null) setState(() => _country = v);
+                if (v == null) return;
+                setState(() {
+                  if (v != _country) _cityId = null; // a new country resets the city
+                  _country = v;
+                });
               },
+            ),
+            const SizedBox(height: 12),
+            CityPicker(
+              countryCode: countryCodeForName(_country),
+              value: _cityId,
+              onChanged: (id) => setState(() => _cityId = id),
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              ),
             ),
             const SizedBox(height: 20),
             SizedBox(

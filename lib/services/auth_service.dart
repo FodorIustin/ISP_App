@@ -35,6 +35,8 @@ class AuthService {
     required String uid,
     required String name,
     required String country,
+    required String? countryCode,
+    String? cityId,
     required String language,
     String? photoPath,
   }) async {
@@ -48,6 +50,8 @@ class AuthService {
       'uid': uid,
       'name': name,
       'country': country,
+      'countryCode': countryCode,
+      'cityId': cityId,
       'language': language,
       'photoUrl': photoUrl,
       'points': 0,
