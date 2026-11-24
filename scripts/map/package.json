@@ -1,0 +1,14 @@
+{
+  "name": "isp-map-build",
+  "private": true,
+  "description": "Offline build of the world map assets (assets/map/*.json). Never shipped in the app.",
+  "type": "module",
+  "scripts": {
+    "build": "node build_map_data.js"
+  },
+  "devDependencies": {
+    "d3-geo": "3.1.1",
+    "d3-geo-projection": "4.0.0",
+    "mapshaper": "0.7.101"
+  }
+}
