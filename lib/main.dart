@@ -23,6 +23,7 @@ import 'screens/conversations_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/upload_document_screen.dart';
 import 'screens/user_profile_screen.dart';
+import 'screens/world_map_screen.dart';
 import 'widgets/main_shell.dart';
 
 final _router = GoRouter(
@@ -120,6 +121,10 @@ final _router = GoRouter(
       builder: (context, state) => DocumentTranslateScreen(
         documentId: state.pathParameters['documentId']!,
       ),
+    ),
+    GoRoute(
+      path: '/world-map',
+      builder: (context, state) => const WorldMapScreen(),
     ),
   ],
 );

@@ -97,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   loading: _lessonsLoading,
                 ),
                 const _DocumentsCard(),
+                const _WorldMapCard(),
                 _StatsRow(userService: _userService),
                 _OnlineNowRow(userService: _userService),
                 _AllLessonsSection(
@@ -150,6 +151,50 @@ class _DocumentsCard extends StatelessWidget {
                   ),
                 ),
                 Icon(Icons.chevron_right, color: Colors.white),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── World map ────────────────────────────────────────────────────────────────
+
+class _WorldMapCard extends StatelessWidget {
+  const _WorldMapCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: const Color(0xFFE8F6F9),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => context.push('/world-map'),
+          child: const Padding(
+            padding: EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(Icons.public, color: Color(0xFF3EB1C8), size: 28),
+                SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('World map',
+                          style: TextStyle(
+                              color: Color(0xFF003E6D), fontSize: 16, fontWeight: FontWeight.w600)),
+                      SizedBox(height: 3),
+                      Text('See where ISP teachers are',
+                          style: TextStyle(color: Color(0xFF4D6A80), fontSize: 13)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: Color(0xFF003E6D)),
               ],
             ),
           ),

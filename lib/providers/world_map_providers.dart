@@ -1,0 +1,55 @@
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/map_geometry.dart';
+import '../models/map_stats.dart';
+import '../services/map_asset_loader.dart';
+import '../services/map_stats_repository.dart';
+
+/// Country shapes, disputed areas and cities: loaded once (in a background
+/// isolate) and kept for the whole session, so reopening the map is instant.
+final mapGeometryProvider = FutureProvider<MapGeometry>(
+  (ref) => loadMapGeometry(rootBundle),
+);
+
+/// Where the numbers come from. Phase 6 swaps this one line for Firestore.
+final mapStatsRepositoryProvider = Provider<MapStatsRepository>(
+  (ref) => const SampleMapStatsRepository(),
+);
+
+/// ISO code → public stats, live.
+final mapStatsProvider = StreamProvider.autoDispose<Map<String, CountryStats>>(
+  (ref) => ref.watch(mapStatsRepositoryProvider).watchStats(),
+);
+
+/// What the user has selected on the map. [request] goes up on every selection,
+/// even of the same country again, so the map knows to fly there again.
+class MapSelection {
+  const MapSelection({this.country, this.cityId, this.request = 0});
+
+  final String? country;
+  final String? cityId;
+  final int request;
+}
+
+class MapSelectionNotifier extends Notifier<MapSelection> {
+  @override
+  MapSelection build() => const MapSelection();
+
+  void selectCountry(String code) =>
+      state = MapSelection(country: code, request: state.request + 1);
+
+  void selectCity(String cityId) {
+    if (state.country == null) return;
+    state = MapSelection(country: state.country, cityId: cityId, request: state.request + 1);
+  }
+
+  void clear() {
+    if (state.country == null) return;
+    state = MapSelection(request: state.request + 1);
+  }
+}
+
+/// Reset when the map screen closes.
+final mapSelectionProvider =
+    NotifierProvider.autoDispose<MapSelectionNotifier, MapSelection>(MapSelectionNotifier.new);
