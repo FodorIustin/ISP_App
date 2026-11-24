@@ -21,6 +21,9 @@ dependencies:
   # document translation: calls the requestTranslation function (released with
   # firebase_core 4.8, which this app is locked to; newer needs a Firebase upgrade)
   cloud_functions: 6.3.0
+  # world map: real-time "online now" (Realtime Database onDisconnect presence);
+  # pinned like cloud_functions: the release that matches firebase_core 4.8
+  firebase_database: 12.4.0
   # opens a translated document in the phone's own viewer
   url_launcher: ^6.3.1
   # picks a PDF or Word file to upload (Files / iCloud Drive; Android's file chooser)

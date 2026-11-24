@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/navigation_provider.dart';
+import '../providers/presence_providers.dart';
 import '../screens/home_screen.dart';
 import '../screens/leaderboard_screen.dart';
 import '../screens/lessons_screen.dart';
@@ -35,6 +36,8 @@ class _MainShellState extends ConsumerState<MainShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // world map: real-time presence (Realtime Database), next to the old polling
+    ref.read(realtimePresenceProvider);
     _presence.setOnline();
     _presenceTimer = Timer.periodic(
       const Duration(seconds: 60),

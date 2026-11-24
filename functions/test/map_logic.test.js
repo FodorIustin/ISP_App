@@ -1,0 +1,92 @@
+// Tests for the world map's pure logic (privacy rules, presence ordering, counting).
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../map/logic');
+
+const places = {
+  countries: { RO: ['buc', 'cluj', 'iasi'], MN: ['ulan'], KH: ['pp'] },
+  names: { romania: 'RO', mongolia: 'MN', cambodia: 'KH' },
+};
+const privacy = (sensitive = [], minCityCount = 3) =>
+  L.normalisePrivacy({ sensitiveCountries: sensitive, minCityCount });
+
+test('privacy config: defaults and bad values', () => {
+  const d = L.normalisePrivacy(null);
+  assert.equal(d.minCityCount, 3);
+  assert.equal(d.sensitive.size, 0);
+  const odd = L.normalisePrivacy({ sensitiveCountries: ['mn', 4], minCityCount: 0 });
+  assert.deepEqual([...odd.sensitive], ['MN']);
+  assert.equal(odd.minCityCount, 3);
+});
+
+test('online = at least one connection (one per device)', () => {
+  assert.equal(L.isOnline(null), false);
+  assert.equal(L.isOnline({ lastChanged: 5 }), false);
+  assert.equal(L.isOnline({ connections: {} }), false);
+  assert.equal(L.isOnline({ connections: { a: true } }), true);
+  assert.equal(L.isOnline({ connections: { a: true, b: true } }), true);
+});
+
+test('presence decisions: out-of-order events are ignored', () => {
+  assert.equal(L.presenceDecision(null, true, 100), 'online');
+  assert.equal(L.presenceDecision({ online: true, lastChanged: 100 }, true, 150), 'same');
+  assert.equal(L.presenceDecision({ online: true, lastChanged: 100 }, false, 200), 'offline');
+  assert.equal(L.presenceDecision({ online: true, lastChanged: 200 }, false, 150), 'stale');
+  assert.equal(L.presenceDecision({ online: false, lastChanged: 200 }, true, 200), 'online');
+});
+
+test('places: what users wrote is checked', () => {
+  assert.deepEqual(L.placeOf({ countryCode: 'RO', cityId: 'buc' }, places), { countryCode: 'RO', cityId: 'buc' });
+  // unknown city → no city; wrong-country city → no city
+  assert.deepEqual(L.placeOf({ countryCode: 'RO', cityId: 'nope' }, places), { countryCode: 'RO', cityId: null });
+  assert.deepEqual(L.placeOf({ countryCode: 'RO', cityId: 'ulan' }, places), { countryCode: 'RO', cityId: null });
+  // not backfilled: from the English name; nonsense code: from the name too
+  assert.deepEqual(L.placeOf({ country: 'Romania' }, places), { countryCode: 'RO', cityId: null });
+  assert.deepEqual(L.placeOf({ countryCode: 'ZZ', country: 'Mongolia' }, places), { countryCode: 'MN', cityId: null });
+  assert.deepEqual(L.placeOf({ country: 'Atlantis' }, places), { countryCode: null, cityId: null });
+});
+
+test('counting teachers and online', () => {
+  const users = [
+    { countryCode: 'RO', cityId: 'buc' }, { countryCode: 'RO', cityId: 'buc' },
+    { countryCode: 'RO', cityId: 'cluj' }, { country: 'Romania' }, { country: 'Atlantis' },
+  ];
+  const t = L.countTeachers(users, places);
+  assert.deepEqual(t.get('RO'), { teachers: 4, cities: { buc: 2, cluj: 1 } });
+  assert.equal(t.size, 1);
+  const o = L.countOnline([
+    { online: true, countryCode: 'RO' }, { online: false, countryCode: 'RO' },
+    { online: true, countryCode: null }, { online: true, countryCode: 'KH' },
+  ]);
+  assert.deepEqual(Object.fromEntries(o), { RO: 1, KH: 1 });
+});
+
+test('public: cities below the threshold are folded into otherCities', () => {
+  const pub = L.derivePublic('RO', { teachers: 10, online: 2, cities: { buc: 5, cluj: 3, iasi: 2 } }, privacy());
+  assert.deepEqual(pub, { teachers: 10, online: 2, cities: { buc: 5, cluj: 3 }, otherCities: 2 });
+  const strict = L.derivePublic('RO', { teachers: 10, online: 2, cities: { buc: 5, cluj: 3 } }, privacy([], 4));
+  assert.deepEqual(strict.cities, { buc: 5 });
+  assert.equal(strict.otherCities, 5);
+});
+
+test('public: sensitive countries show only a total', () => {
+  const priv = { teachers: 7, online: 3, cities: { ulan: 7 } };
+  assert.deepEqual(L.derivePublic('MN', priv, privacy(['MN'])), { teachers: 7 });
+  assert.deepEqual(L.derivePublic('MN', { ...priv, teachers: 2 }, privacy(['MN'])), { teachersLabel: 'fewer_than_3' });
+  // not sensitive: everything
+  assert.ok('online' in L.derivePublic('MN', priv, privacy()));
+});
+
+test('public: nothing for no teachers; online never above teachers', () => {
+  assert.equal(L.derivePublic('RO', { teachers: 0, online: 1 }, privacy()), null);
+  assert.equal(L.derivePublic('RO', null, privacy()), null);
+  assert.equal(L.derivePublic('RO', { teachers: 2, online: 5, cities: {} }, privacy()).online, 2);
+});
+
+test('signature is stable whatever the key order', () => {
+  assert.equal(L.signature({ a: 1, b: { y: 1, x: 2 } }), L.signature({ b: { x: 2, y: 1 }, a: 1 }));
+  assert.notEqual(L.signature({ a: 1 }), L.signature({ a: 2 }));
+  assert.equal(L.signature(null), 'none');
+});

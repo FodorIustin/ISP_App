@@ -408,6 +408,16 @@ async function main() {
   const { cities, counts, unmatched, removed, keptInGrey } = await buildCities(a3ToCode, codeSet, greyForCities);
   fs.writeFileSync(path.join(OUT, 'cities.json'), JSON.stringify({ version: 1, cities }));
 
+  // For the Cloud Functions (functions/map/): which country codes and city ids exist,
+  // and English name → code, so the server can check what users wrote on their own
+  // document and count users whose countryCode is not filled in yet.
+  const places = {
+    version: 1,
+    countries: Object.fromEntries(worldCodes.map((code) => [code, (cities[code] ?? []).map((c) => c.id)])),
+    names: Object.fromEntries(worldCodes.map((code) => [meta[code].name.toLowerCase(), code])),
+  };
+  fs.writeFileSync(path.join(ROOT, 'functions/map/places.json'), JSON.stringify(places));
+
   // ── Reports ──
   log(`\nCountries on the map: ${worldCodes.length}`);
   log('\nFile sizes:');
@@ -415,6 +425,7 @@ async function main() {
     ['world.json', LEVELS.world.budgetKB],
     ['detail.json', LEVELS.detail.budgetKB],
     ['cities.json', null],
+    ['../../functions/map/places.json', null],
   ]) {
     const kb = fs.statSync(path.join(OUT, file)).size / 1024;
     log(`  ${file.padEnd(12)} ${kb.toFixed(0).padStart(5)} KB${budget ? ` (target ≤ ${budget} KB)${kb > budget ? '  OVER' : ''}` : ''}`);
