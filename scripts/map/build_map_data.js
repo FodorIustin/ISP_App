@@ -45,6 +45,10 @@ const LEVELS = {
 const ALWAYS_COUNTRY = new Set(['TW', 'XK']);
 const ALWAYS_COUNTRY_A3 = new Set(['TWN', 'KOS']);
 const CITY = { minPop: 100000, minPerCountry: 15, maxPerCountry: 80 };
+// Cities inside a grey (disputed) area are left out of every city list. Exceptions
+// (by Natural Earth ne_id): Nicosia stays under Cyprus. It is the capital and the
+// city is divided; Natural Earth's single point happens to fall on the northern side.
+const KEEP_IN_GREY = new Map([['1159151209', 'Nicosia (CY)']]);
 const REPORT_CITY_COUNTS = ['RO', 'BG', 'AL', 'UA', 'KH'];
 
 // ── Projection ────────────────────────────────────────────────────────────────
@@ -246,6 +250,8 @@ function translatedNames(props) {
 async function buildCities(a3ToCode, codes, greyGeo) {
   const [places] = await runMapshaper(`-i "${shp(SOURCES.places)}" -o format=geojson`);
   const byCountry = new Map();
+  const removed = [];
+  const keptInGrey = [];
   let unmatched = 0;
   for (const f of places.features) {
     const p = f.properties;
@@ -255,6 +261,12 @@ async function buildCities(a3ToCode, codes, greyGeo) {
       continue;
     }
     const [lon, lat] = f.geometry.coordinates;
+    const grey = greyGeo.find((g) => pointInPolys(lon, lat, g.polys));
+    if (grey && !KEEP_IN_GREY.has(String(p.NE_ID))) {
+      removed.push({ code, name: p.NAME, area: grey.name, pop: p.POP_MAX ?? 0 });
+      continue;
+    }
+    if (grey) keptInGrey.push(`${code} ${p.NAME} (in ${grey.name}, kept by exception)`);
     const list = byCountry.get(code) ?? [];
     list.push({
       id: String(p.NE_ID),
@@ -270,7 +282,6 @@ async function buildCities(a3ToCode, codes, greyGeo) {
 
   const out = {};
   const counts = {};
-  const inGrey = [];
   for (const [code, list] of [...byCountry].sort()) {
     list.sort((a, b) => b.pop - a.pop);
     let chosen = list.filter((c) => c.pop >= CITY.minPop || c.capital);
@@ -289,16 +300,13 @@ async function buildCities(a3ToCode, codes, greyGeo) {
     for (const c of chosen) nameCount.set(c.name, (nameCount.get(c.name) ?? 0) + 1);
     out[code] = chosen.map((c) => {
       const [x, y] = project(c.lon, c.lat);
-      for (const g of greyGeo) {
-        if (pointInPolys(c.lon, c.lat, g.polys)) inGrey.push(`${code} ${c.name} (in ${g.name})`);
-      }
       const city = { id: c.id, name: c.name, x: r1(x), y: r1(y) };
       if (c.region && nameCount.get(c.name) > 1) city.region = c.region;
       return city;
     });
     counts[code] = chosen.length;
   }
-  return { cities: out, counts, unmatched, inGrey };
+  return { cities: out, counts, unmatched, removed, keptInGrey };
 }
 
 // ── Registration list comparison ──────────────────────────────────────────────
@@ -397,7 +405,7 @@ async function main() {
     if (usable(code)) a3ToCode.set(p.ADM0_A3, code);
   }
   const codeSet = new Set(worldCodes);
-  const { cities, counts, unmatched, inGrey } = await buildCities(a3ToCode, codeSet, greyForCities);
+  const { cities, counts, unmatched, removed, keptInGrey } = await buildCities(a3ToCode, codeSet, greyForCities);
   fs.writeFileSync(path.join(OUT, 'cities.json'), JSON.stringify({ version: 1, cities }));
 
   // ── Reports ──
@@ -418,9 +426,13 @@ async function main() {
   log(`  all countries: ${total} cities in ${Object.keys(counts).length} countries; ${unmatched} places not matched to a map country`);
   const noCities = worldCodes.filter((c) => !counts[c]);
   if (noCities.length) log(`  countries with no cities: ${noCities.join(' ')}`);
-  if (inGrey.length) {
-    log('\nCities that lie inside a grey area (kept in their country list; review):');
-    for (const s of inGrey) log(`  - ${s}`);
+  log(`\nPlaces inside a grey area, removed from every city list (${removed.length}):`);
+  for (const r of removed.sort((a, b) => a.code.localeCompare(b.code) || b.pop - a.pop)) {
+    log(`  - ${r.code} ${r.name} (in ${r.area}, pop ${r.pop.toLocaleString('en')})`);
+  }
+  for (const s of keptInGrey) log(`  + ${s}`);
+  for (const [id, label] of KEEP_IN_GREY) {
+    if (!keptInGrey.some((s) => s.includes(label.split(' ')[0]))) throw new Error(`exception ${label} (${id}) not found`);
   }
 
   log('\nRegistration list vs map (lib/screens/register_profile_screen.dart):');

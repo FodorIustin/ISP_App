@@ -53,3 +53,6 @@ functions/.env
 # world map build (scripts/map): downloaded Natural Earth data and build tools
 scripts/map/source/
 scripts/map/node_modules/
+
+# personal Claude Code permissions (never commit)
+.claude/settings.local.json
