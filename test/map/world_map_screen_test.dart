@@ -63,6 +63,33 @@ void main() {
     expect(find.textContaining('only the total is shown'), findsOneWidget);
   });
 
+  for (final (name, size) in [
+    ('iPhone SE', const Size(375, 667)),
+    ('iPhone 14', const Size(390, 844)),
+    ('iPhone 17', const Size(402, 874)),
+  ]) {
+    testWidgets('first view shows every country with teachers ($name)', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [mapGeometryProvider.overrideWith((ref) async => g)],
+        child: const MaterialApp(home: WorldMapScreen()),
+      ));
+      await tester.pumpAndSettle();
+      final body = tester.getRect(find.byType(InteractiveViewer));
+      final camera = tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!
+          .value;
+      for (final code in SampleStats.codes) {
+        final f = g.countries[code]!.focus;
+        final r = Rect.fromPoints(
+            MapCamera.toScreen(camera, f.topLeft), MapCamera.toScreen(camera, f.bottomRight));
+        expect(Offset.zero & body.size, _contains(r), reason: '$code on $name');
+      }
+    });
+  }
+
   testWidgets('a country with no teachers says so', (tester) async {
     await pumpMap(tester);
     final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
@@ -72,6 +99,14 @@ void main() {
     expect(find.text('No ISP teachers here yet.'), findsOneWidget);
   });
 }
+
+Matcher _contains(Rect inner) => predicate<Rect>(
+    (outer) =>
+        inner.left >= outer.left - 0.5 &&
+        inner.top >= outer.top - 0.5 &&
+        inner.right <= outer.right + 0.5 &&
+        inner.bottom <= outer.bottom + 0.5,
+    'contains $inner');
 
 /// Codes in the sample repository (the first view fits them all).
 class SampleStats {

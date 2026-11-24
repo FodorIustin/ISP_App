@@ -55,7 +55,9 @@ class WorldMapPalette {
     ],
     disputed: Color(0xFFC7CBD1),
     border: Color(0xFFFFFFFF),
-    selectedOutline: Color(0xFF0F1923),
+    // Gold, so the selected country stands out even next to a same-coloured
+    // neighbour (Romania and Bulgaria are both Royal Blue)
+    selectedOutline: gold,
     onlineDot: gold,
     cityPin: orange,
     pinOutline: Color(0xFFFFFFFF),

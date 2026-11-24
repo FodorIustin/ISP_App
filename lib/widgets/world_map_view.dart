@@ -49,14 +49,20 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
   TransformationController? _camera;
   Size _viewport = Size.zero;
 
-  late final AnimationController _fly = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-  )..addListener(_onFlyTick);
+  // created in initState, not lazily: a lazy one would first be created in
+  // dispose() when the map was never used, which Flutter does not allow
+  late final AnimationController _fly;
   Matrix4Tween? _flight;
 
   /// Where the camera was before the first country was selected, to go back to.
   Matrix4? _beforeSelection;
+
+  /// Until the user moves the map or selects something, the first view keeps
+  /// fitting every country with teachers: it is fitted again when the screen
+  /// size or the data changes (e.g. Firestore sends cached data, then fresh).
+  bool _userMoved = false;
+  Size? _fittedViewport;
+  bool _statsChanged = false;
 
   double _strokeScale = 1;
   bool _useDetail = false;
@@ -64,9 +70,17 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
   // derived from stats, recomputed only when stats change
   Map<String, CountryStats>? _statsSeen;
   Map<String, Color> _fills = const {};
-  List<Offset> _onlineAt = const [];
+  /// Countries with someone online, and where their Gold dot goes.
+  List<(String, Offset)> _online = const [];
 
   MapGeometry get _g => widget.geometry;
+
+  @override
+  void initState() {
+    super.initState();
+    _fly = AnimationController(vsync: this, duration: const Duration(milliseconds: 400))
+      ..addListener(_onFlyTick);
+  }
 
   @override
   void dispose() {
@@ -145,6 +159,7 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
       _beforeSelection = null;
       return;
     }
+    _userMoved = true;
     _beforeSelection ??= _camera!.value.clone();
 
     final city = sel.cityId == null ? null : _g.city(country.code, sel.cityId!);
@@ -175,13 +190,15 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
 
   void _deriveFromStats() {
     if (identical(_statsSeen, widget.stats)) return;
+    _statsChanged = _statsSeen != null;
     _statsSeen = widget.stats;
     _fills = {
       for (final s in widget.stats.values) s.code: widget.palette.fillFor(s.bucket),
     };
-    _onlineAt = [
+    _online = [
       for (final s in widget.stats.values)
-        if ((s.online ?? 0) > 0 && _g.countries[s.code] != null) _g.countries[s.code]!.label,
+        if ((s.online ?? 0) > 0 && _g.countries[s.code] != null)
+          (s.code, _g.countries[s.code]!.label),
     ];
   }
 
@@ -202,6 +219,15 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
         final initial = _initialView();
         _updateDetail(MapCamera.scaleOf(initial), rebuild: false);
         _camera = TransformationController(initial)..addListener(_onCamera);
+        _fittedViewport = _viewport;
+        _statsChanged = false;
+      } else if (!_userMoved && (_viewport != _fittedViewport || _statsChanged)) {
+        _fittedViewport = _viewport;
+        _statsChanged = false;
+        // not during build: changing the camera notifies listeners
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_userMoved) _camera!.value = _initialView();
+        });
       }
       final camera = _camera!;
       return GestureDetector(
@@ -216,7 +242,10 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
               boundaryMargin: const EdgeInsets.all(double.infinity),
               minScale: _minScale,
               maxScale: MapCamera.maxScale,
-              onInteractionStart: (_) => _fly.stop(),
+              onInteractionStart: (_) {
+                _userMoved = true;
+                _fly.stop();
+              },
               child: RepaintBoundary(
                 child: CustomPaint(
                   size: _g.size,
@@ -237,7 +266,12 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
                 child: CustomPaint(
                   painter: WorldMapOverlayPainter(
                     camera: camera,
-                    onlineAt: _onlineAt,
+                    // the selected country's dot is hidden: the sheet shows the
+                    // count, and the dot would look like one of its Orange pins
+                    onlineAt: [
+                      for (final (code, at) in _online)
+                        if (code != widget.selection.country) at,
+                    ],
                     pins: _pins(),
                     highlightedCityId: widget.selection.cityId,
                     palette: widget.palette,
