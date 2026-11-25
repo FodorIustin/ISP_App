@@ -49,4 +49,5 @@ flutter:
     - assets/map/world.json
     - assets/map/detail.json
     - assets/map/cities.json
+    - assets/map/water.json
     - assets/map/regions/

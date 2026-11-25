@@ -33,7 +33,7 @@ class WorldMapView extends StatefulWidget {
     required this.onTapCountry,
     required this.onFocus,
     this.regions = const {},
-    this.palette = WorldMapPalette.night,
+    this.palette = WorldMapPalette.day,
   });
 
   final MapGeometry geometry;

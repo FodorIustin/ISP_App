@@ -13,6 +13,7 @@ MapGeometry loadTestGeometry() => _cached ??= decodeMapGeometry(
       File('assets/map/world.json').readAsStringSync(),
       File('assets/map/detail.json').readAsStringSync(),
       File('assets/map/cities.json').readAsStringSync(),
+      File('assets/map/water.json').readAsStringSync(),
     );
 
 final _regions = <String, MapRegions>{};

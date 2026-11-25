@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import mapshaper from 'mapshaper';
 import { geoMillerRaw } from 'd3-geo-projection';
 import { REGIONS, buildRegions } from './regions.mjs';
+import { WATER, buildWater } from './water.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -30,6 +31,8 @@ const SOURCES = {
   countries: 'ne_50m_admin_0_countries', //  naciscdn.org/naturalearth/50m/cultural/…zip
   disputed: 'ne_50m_admin_0_breakaway_disputed_areas',
   places: 'ne_10m_populated_places', //       naciscdn.org/naturalearth/10m/cultural/…zip
+  lakes: WATER.lakes, //                      naciscdn.org/naturalearth/50m/physical/…zip
+  rivers: WATER.rivers,
   regions: REGIONS.source, //                 naciscdn.org/naturalearth/10m/cultural/…zip
 };
 const shp = (name) => path.join(SRC, name, `${name}.shp`);
@@ -400,6 +403,8 @@ async function main() {
     greys: greyForCities, countryPolys, log, clip: [LAT_MIN, LAT_MAX],
   });
   for (const [code, n] of regionCounts) meta[code].regions = n;
+
+  await buildWater({ srcDir: SRC, outFile: path.join(OUT, 'water.json'), project, log, clip: [LAT_MIN, LAT_MAX] });
 
   // world.json carries the metadata; detail.json only geometry (same codes)
   for (const code of worldCodes) Object.assign(outputs.world.countries[code], meta[code]);

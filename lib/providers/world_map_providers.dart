@@ -8,7 +8,6 @@ import '../services/firestore_map_stats_repository.dart';
 import '../services/map_asset_loader.dart';
 import '../services/map_region_loader.dart';
 import '../services/map_stats_repository.dart';
-import '../widgets/world_map_palette.dart';
 
 /// Country shapes, disputed areas and cities: loaded once (in a background
 /// isolate) and kept for the whole session, so reopening the map is instant.
@@ -34,18 +33,6 @@ class MapFocusNotifier extends Notifier<String?> {
 
 final mapFocusProvider =
     NotifierProvider.autoDispose<MapFocusNotifier, String?>(MapFocusNotifier.new);
-
-/// Night or day colours; the switch is only in debug builds, to compare them.
-class MapPaletteNotifier extends Notifier<WorldMapPalette> {
-  @override
-  WorldMapPalette build() => WorldMapPalette.night;
-
-  void toggle() => state =
-      state == WorldMapPalette.night ? WorldMapPalette.day : WorldMapPalette.night;
-}
-
-final mapPaletteProvider =
-    NotifierProvider<MapPaletteNotifier, WorldMapPalette>(MapPaletteNotifier.new);
 
 /// Where the numbers come from. Tests and the benchmark override it with
 /// SampleMapStatsRepository.

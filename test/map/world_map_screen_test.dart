@@ -9,7 +9,6 @@ import 'package:my_app/services/map_camera.dart';
 import 'package:my_app/services/map_stats_repository.dart';
 import 'package:my_app/widgets/country_stats_sheet.dart';
 import 'package:my_app/widgets/world_map_overlay.dart';
-import 'package:my_app/widgets/world_map_palette.dart';
 import 'package:my_app/widgets/world_map_view.dart';
 
 import 'map_test_helpers.dart';
@@ -94,15 +93,6 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(shown(), isNull, reason: 'only briefly');
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('debug switch: night and day colours', (tester) async {
-    await pumpMap(tester);
-    Color? ocean() => tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor;
-    expect(ocean(), WorldMapPalette.night.ocean);
-    await tester.tap(find.byTooltip('Colours: night (debug)'));
-    await tester.pumpAndSettle();
-    expect(ocean(), WorldMapPalette.day.ocean);
   });
 
   testWidgets('tap a country → sheet with totals, cities; close → gone', (tester) async {

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,7 +24,7 @@ class WorldMapScreen extends ConsumerWidget {
     final stats = ref.watch(mapStatsProvider);
     final selection = ref.watch(mapSelectionProvider);
     final select = ref.read(mapSelectionProvider.notifier);
-    final palette = ref.watch(mapPaletteProvider);
+    const palette = WorldMapPalette.day;
     final focus = ref.watch(mapFocusProvider);
     final loadedRegions = ref.watch(_shownRegions((selection.country, focus)));
 
@@ -44,12 +43,6 @@ class WorldMapScreen extends ConsumerWidget {
         surfaceTintColor: palette.bar,
         elevation: 0,
         actions: [
-          if (kDebugMode)
-            IconButton(
-              tooltip: 'Colours: ${palette.name} (debug)',
-              icon: Icon(palette == WorldMapPalette.night ? Icons.light_mode : Icons.dark_mode),
-              onPressed: ref.read(mapPaletteProvider.notifier).toggle,
-            ),
           IconButton(
             tooltip: 'Find a country',
             icon: const Icon(Icons.search),
@@ -218,9 +211,16 @@ class _Legend extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              'Illustrative map — borders are not authoritative.',
-              style: TextStyle(fontSize: 10, color: _palette.footerText),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: _palette.chip,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'Illustrative map — borders are not authoritative.',
+                style: TextStyle(fontSize: 10, color: _palette.footerText),
+              ),
             ),
           ],
         ),

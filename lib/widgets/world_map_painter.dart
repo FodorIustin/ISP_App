@@ -32,6 +32,9 @@ class WorldMapPainter extends CustomPainter {
   final bool useDetail;
   final String? selected;
 
+  /// Zoom (pixels per map unit) from which rivers are drawn.
+  static const riversFrom = 0.4;
+
   /// Countries whose regions are shown.
   final Map<String, MapRegions> regions;
 
@@ -79,7 +82,18 @@ class WorldMapPainter extends CustomPainter {
       canvas.restore();
     });
 
-    // grey areas go over the regions too
+    // at world zoom rivers would only be clutter
+    if (strokeScale >= riversFrom) {
+      canvas.drawPath(
+        geometry.rivers,
+        stroke
+          ..color = palette.river
+          ..strokeWidth = palette.riverWidth / strokeScale,
+      );
+    }
+    canvas.drawPath(geometry.lakes, fill..color = palette.ocean);
+
+    // grey areas go over the regions and the water too
     fill.color = palette.disputed;
     for (final d in geometry.disputed) {
       canvas.drawPath(useDetail ? d.detail : d.world, fill);

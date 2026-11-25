@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart' show AssetBundle;
 
 import '../models/map_regions.dart';
+import 'map_asset_loader.dart' show decodeDeltas;
 
 String regionAsset(String countryCode) => 'assets/map/regions/$countryCode.json';
 
@@ -26,7 +27,7 @@ _Raw _decode(String source) {
   final json = jsonDecode(source) as Map<String, dynamic>;
   final q = (json['q'] as num).toDouble();
   return (
-    arcs: [for (final a in json['arcs'] as List) _arc(a as List, q)],
+    arcs: [for (final a in json['arcs'] as List) decodeDeltas(a as List, q)],
     regions: [
       for (final r in (json['regions'] as List).cast<Map<String, dynamic>>())
         (
@@ -37,19 +38,6 @@ _Raw _decode(String source) {
         ),
     ],
   );
-}
-
-/// First point, then differences → points in map units.
-Float32List _arc(List<dynamic> raw, double q) {
-  final out = Float32List(raw.length);
-  var x = 0, y = 0;
-  for (var i = 0; i + 1 < raw.length; i += 2) {
-    x += raw[i] as int;
-    y += raw[i + 1] as int;
-    out[i] = x / q;
-    out[i + 1] = y / q;
-  }
-  return out;
 }
 
 MapRegions _build(_Raw raw) {

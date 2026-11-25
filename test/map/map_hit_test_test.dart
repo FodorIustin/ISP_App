@@ -28,6 +28,14 @@ void main() {
     expect(at(14.45, 35.89), 'MT'); // Malta
   });
 
+  test('lakes and rivers are where they should be, and a lake is still its country', () {
+    final victoria = MapProjection.project(33, -1);
+    expect(g.lakes.contains(victoria), isTrue);
+    expect(g.lakes.contains(MapProjection.project(25, 46)), isFalse);
+    expect(hitTestCountry(g, victoria), isNotNull);
+    expect(g.rivers.getBounds().width, greaterThan(3000)); // all over the world
+  });
+
   test('ocean returns null', () {
     expect(at(-30, 30), isNull); // Atlantic
     expect(at(-140, -20), isNull); // Pacific

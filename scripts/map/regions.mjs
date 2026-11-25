@@ -53,7 +53,7 @@ function greyShare(polys, greys) {
   return inside ? grey / inside : 0;
 }
 
-function encodeArc(arc, project, q) {
+export function encodeArc(arc, project, q) {
   const out = [];
   let px = 0;
   let py = 0;

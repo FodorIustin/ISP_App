@@ -12,6 +12,8 @@ class MapGeometry {
     required this.disputed,
     required this.cities,
     required this.names,
+    required this.lakes,
+    required this.rivers,
   });
 
   final Size size;
@@ -27,6 +29,10 @@ class MapGeometry {
 
   /// Display names of countries (one place, ready for localisation).
   final CountryNames names;
+
+  /// Drawn only; a tap on a lake is a tap on its country.
+  final Path lakes;
+  final Path rivers;
 
   MapCity? city(String countryCode, String cityId) {
     for (final c in cities[countryCode] ?? const <MapCity>[]) {

@@ -49,7 +49,7 @@ void main() {
     final overlay = MapOverlay(
       geometry: g,
       pins: pins,
-      palette: WorldMapPalette.night,
+      palette: WorldMapPalette.day,
       countryName: (c) => g.names.countryName(c, const Locale('en')),
     );
     final world = MapCamera.fit(Offset.zero & g.size, screen.size,

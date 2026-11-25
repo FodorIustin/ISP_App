@@ -23,19 +23,18 @@ void main() {
     expect(s.isRestricted, isTrue);
   });
 
-  for (final p in [WorldMapPalette.night, WorldMapPalette.day]) {
-    test('${p.name}: blue land, Teal where there are teachers, Gold selection', () {
-      expect(p.land.length, 7);
-      for (final c in [...p.land, p.ocean]) {
-        expect(c.b, greaterThan(c.r), reason: 'blue');
-      }
-      for (final l in p.land) {
-        expect(l.computeLuminance(), greaterThan(p.ocean.computeLuminance()), reason: 'deeper ocean');
-      }
-      expect(p.activity, contains(WorldMapPalette.teal));
-      expect(p.selectedOutline, WorldMapPalette.gold);
-      expect(p.landFor(1), p.land.first);
-      expect(p.landFor(7), p.land.last);
-    });
-  }
+  test('dark blue land on a lighter sea, Teal where there are teachers, Gold selection', () {
+    const p = WorldMapPalette.day;
+    expect(p.land.length, 7);
+    for (final c in [...p.land, p.ocean]) {
+      expect(c.b, greaterThan(c.r), reason: 'blue');
+    }
+    for (final l in p.land) {
+      expect(l.computeLuminance(), lessThan(p.ocean.computeLuminance()));
+    }
+    expect(p.activity, contains(WorldMapPalette.teal));
+    expect(p.selectedOutline, WorldMapPalette.gold);
+    expect(p.landFor(1), p.land.first);
+    expect(p.landFor(7), p.land.last);
+  });
 }

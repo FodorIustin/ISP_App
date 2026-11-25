@@ -19,14 +19,15 @@ Future<MapGeometry> loadMapGeometry(AssetBundle bundle) async {
     bundle.loadString('assets/map/world.json', cache: false),
     bundle.loadString('assets/map/detail.json', cache: false),
     bundle.loadString('assets/map/cities.json', cache: false),
+    bundle.loadString('assets/map/water.json', cache: false),
   ]);
-  final raw = await Isolate.run(() => _decode(sources[0], sources[1], sources[2]));
+  final raw = await Isolate.run(() => _decode(sources[0], sources[1], sources[2], sources[3]));
   return _build(raw);
 }
 
 /// Same as [loadMapGeometry] without the isolate (tests, small tools).
-MapGeometry decodeMapGeometry(String world, String detail, String cities) =>
-    _build(_decode(world, detail, cities));
+MapGeometry decodeMapGeometry(String world, String detail, String cities, String water) =>
+    _build(_decode(world, detail, cities, water));
 
 // ── Isolate side: JSON → plain arrays ────────────────────────────────────────
 
@@ -66,12 +67,15 @@ class _RawCity {
 }
 
 class _Raw {
-  _Raw(this.width, this.height, this.countries, this.disputed, this.cities);
+  _Raw(this.width, this.height, this.countries, this.disputed, this.cities, this.lakes,
+      this.rivers);
   final double width;
   final double height;
   final List<_RawCountry> countries;
   final List<_RawDisputed> disputed;
   final Map<String, List<_RawCity>> cities;
+  final List<Float32List> lakes;
+  final List<Float32List> rivers;
 }
 
 List<Float32List> _rings(List<dynamic> rings, double q) => [
@@ -79,9 +83,26 @@ List<Float32List> _rings(List<dynamic> rings, double q) => [
         Float32List.fromList([for (final v in ring as List) (v as num) / q]),
     ];
 
+/// First point, then differences → points in map units.
+Float32List decodeDeltas(List<dynamic> raw, double q) {
+  final out = Float32List(raw.length);
+  var x = 0, y = 0;
+  for (var i = 0; i + 1 < raw.length; i += 2) {
+    x += raw[i] as int;
+    y += raw[i + 1] as int;
+    out[i] = x / q;
+    out[i + 1] = y / q;
+  }
+  return out;
+}
+
 List<double> _doubles(dynamic list) => [for (final v in list as List) (v as num).toDouble()];
 
-_Raw _decode(String worldSrc, String detailSrc, String citiesSrc) {
+_Raw _decode(String worldSrc, String detailSrc, String citiesSrc, String waterSrc) {
+  final water = jsonDecode(waterSrc) as Map<String, dynamic>;
+  List<Float32List> lines(String key) => [
+        for (final l in water[key] as List) decodeDeltas(l as List, (water['q'] as num).toDouble()),
+      ];
   final world = jsonDecode(worldSrc) as Map<String, dynamic>;
   final detail = jsonDecode(detailSrc) as Map<String, dynamic>;
   final cities = jsonDecode(citiesSrc) as Map<String, dynamic>;
@@ -134,12 +155,12 @@ _Raw _decode(String worldSrc, String detailSrc, String citiesSrc) {
   });
 
   return _Raw((proj['width'] as num).toDouble(), (proj['height'] as num).toDouble(),
-      countries, disputed, cityMap);
+      countries, disputed, cityMap, lines('lakes'), lines('rivers'));
 }
 
 // ── UI side: arrays → Paths ──────────────────────────────────────────────────
 
-Path _path(List<Float32List> rings) {
+Path _path(List<Float32List> rings, {bool close = true}) {
   // even-odd: a ring inside another (Lesotho in South Africa, San Marino in
   // Italy) is a hole, so neighbours never paint over each other
   final path = Path()..fillType = PathFillType.evenOdd;
@@ -148,7 +169,7 @@ Path _path(List<Float32List> rings) {
     for (var i = 2; i < r.length; i += 2) {
       path.lineTo(r[i], r[i + 1]);
     }
-    path.close();
+    if (close) path.close();
   }
   return path;
 }
@@ -193,6 +214,8 @@ MapGeometry _build(_Raw raw) {
     countries: countries,
     disputed: disputed,
     cities: cities,
+    lakes: _path(raw.lakes),
+    rivers: _path(raw.rivers, close: false),
     names: CountryNames(
       english: {for (final c in raw.countries) c.code: c.name},
       translated: {for (final c in raw.countries) c.code: c.names},

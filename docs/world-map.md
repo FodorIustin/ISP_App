@@ -13,7 +13,7 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 5 | Realtime presence + aggregation (Firebase) | built and tested in the emulators; **not deployed** |
 | 6 | Wire the map to Firebase | done, tested on the emulators |
 | 7 | Wrap-up | done |
-| 8 | Redesign: night/day blues, regions, country pins, names, touch | done (for review) |
+| 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done (for review) |
 
 ## Before release
 
@@ -56,7 +56,8 @@ mkdir -p source && cd source
 for f in 50m/cultural/ne_50m_admin_0_countries \
          50m/cultural/ne_50m_admin_0_breakaway_disputed_areas \
          10m/cultural/ne_10m_populated_places \
-         10m/cultural/ne_10m_admin_1_states_provinces; do
+         10m/cultural/ne_10m_admin_1_states_provinces \
+         50m/physical/ne_50m_lakes 50m/physical/ne_50m_rivers_lake_centerlines; do
   curl -sSLO "https://naciscdn.org/naturalearth/$f.zip"
   unzip -o -q "$(basename $f).zip" -d "$(basename $f)"
 done
@@ -80,11 +81,9 @@ every region left out.
 
 ### Look
 
-All colours are in `lib/widgets/world_map_palette.dart` (`night`, `day`). Debug builds
-have a switch in the app bar; release builds show night until one is chosen.
-
-Not added, measured only: lakes (1:50m) 77 KB, main rivers (1:50m) 79 KB, all 1:50m rivers
-150 KB; 1:10m lakes/rivers 84 / 219 KB.
+All colours are in `lib/widgets/world_map_palette.dart`: one palette, dark blue land on a
+light sea. Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth
+1:50m) are only drawn, never tapped; rivers from a little above world zoom.
 
 ## City on the user (Phase 4)
 
