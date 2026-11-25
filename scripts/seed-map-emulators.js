@@ -48,12 +48,19 @@ const USERS = [
   ['bg3', 'Test Eight', 'Bulgaria', 'BG', SOFIA],
   ['al1', 'Test Nine', 'Albania', 'AL', TIRANA],
   ['pl1', 'Test Ten', 'Poland', 'PL', null],
+  // neighbours, so that pins collide and merge into clusters
+  ['md1', 'Test Thirteen', 'Moldova', 'MD', null],
+  ['md2', 'Test Fourteen', 'Moldova', 'MD', null],
+  ['rs1', 'Test Fifteen', 'Serbia', 'RS', null],
+  ['hu1', 'Test Sixteen', 'Hungary', 'HU', null],
+  ['hu2', 'Test Seventeen', 'Hungary', 'HU', null],
+  ['mk1', 'Test Eighteen', 'North Macedonia', 'MK', null],
   // ⚠ TEST ONLY: Mongolia stands in for a sensitive country; it is not a real one
   ['mn1', 'Test Eleven', 'Mongolia', 'MN', null],
   ['mn2', 'Test Twelve', 'Mongolia', 'MN', null],
 ];
 const PRIVACY = { sensitiveCountries: ['MN'], minCityCount: 3 };
-const ONLINE = ['bg1', 'mn1']; // always online; Mongolia's must not show
+const ONLINE = ['bg1', 'hu1', 'mn1']; // always online; Mongolia's must not show
 
 async function main() {
   for (const name of EMULATORS) {
@@ -97,8 +104,9 @@ async function main() {
   const end = Date.now() + 20000;
   for (;;) { // counted by the real function, in the Functions emulator
     const bg = (await db.doc('mapStats/BG').get()).data();
+    const hu = (await db.doc('mapStats/HU').get()).data();
     const mn = (await db.doc('mapStatsPrivate/MN').get()).data();
-    if (bg.online === 1 && mn.online === 1) break;
+    if (bg.online === 1 && hu.online === 1 && mn.online === 1) break;
     if (Date.now() > end) throw new Error('onPresenceChanged did not run: is the Functions emulator up?');
     await new Promise((r) => setTimeout(r, 200));
   }

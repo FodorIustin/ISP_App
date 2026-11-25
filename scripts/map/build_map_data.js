@@ -370,8 +370,6 @@ async function main() {
           bbox: bboxToUnits(bboxOf(rings), q),
           focus: bboxToUnits(focusBbox(polys, q), q),
           label: labelPoint(props, polys, q),
-          // 1–7, neighbours always differ: the app's shade of blue
-          shade: props.MAPCOLOR7,
         };
       }
     }

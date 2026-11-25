@@ -69,6 +69,9 @@ class WorldMapScreen extends ConsumerWidget {
                             palette: palette,
                             regions: loadedRegions,
                             onFocus: ref.read(mapFocusProvider.notifier).set,
+                            topInset: 52,
+                            legendInset: 64 + MediaQuery.paddingOf(context).bottom,
+                            onTapCity: select.selectCity,
                             onTapCountry: (c) =>
                                 c == null ? select.clear() : select.selectCountry(c),
                           ),
@@ -78,8 +81,18 @@ class WorldMapScreen extends ConsumerWidget {
                         Positioned(
                           left: 12,
                           right: 12,
-                          top: 12,
-                          child: IgnorePointer(child: Center(child: _Note(_noteFor(live!), palette))),
+                          top: 10,
+                          child: IgnorePointer(
+                            child: Column(
+                              children: [
+                                if (s.isNotEmpty) _Chip(_summary(s.values), palette, strong: true),
+                                if (_noteFor(live!) case final note?) ...[
+                                  const SizedBox(height: 6),
+                                  _Chip(note, palette),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                         Positioned.fill(
                           child: AnimatedSwitcher(
@@ -110,6 +123,12 @@ class WorldMapScreen extends ConsumerWidget {
                   },
                 ),
     );
+  }
+
+  static String _summary(Iterable<CountryStats> stats) {
+    final t = mapSummary(stats);
+    final countries = t.countries == 1 ? '1 country' : '${t.countries} countries';
+    return 'ISP teachers in $countries · ${t.online} online now';
   }
 
   static String? _noteFor(MapStats live) => switch (live.status) {
@@ -154,33 +173,46 @@ final _shownRegions = Provider.autoDispose
             code: ?ref.watch(mapRegionsProvider(code)).value,
         });
 
-/// A quiet line above the map.
-class _Note extends StatelessWidget {
-  const _Note(this.text, this.palette);
-  final String? text;
+/// A line above the map: the world totals, or a quiet note.
+class _Chip extends StatelessWidget {
+  const _Chip(this.text, this.palette, {this.strong = false});
+  final String text;
   final WorldMapPalette palette;
+  final bool strong;
 
   @override
   Widget build(BuildContext context) {
-    if (text == null) return const SizedBox.shrink();
     return Semantics(
       liveRegion: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(color: palette.chip, borderRadius: BorderRadius.circular(10)),
-        child: Text(text!,
+        decoration: BoxDecoration(color: palette.chip, borderRadius: BorderRadius.circular(16)),
+        child: Text(text,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: palette.chipText)),
+            style: TextStyle(
+                fontSize: strong ? 13 : 12,
+                fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
+                color: strong ? palette.barText : palette.chipText)),
       ),
     );
   }
 }
 
-class _Legend extends StatelessWidget {
-  const _Legend(this._palette);
-  final WorldMapPalette _palette;
+/// One compact line; the ⓘ shows the remark about borders.
+class _Legend extends StatefulWidget {
+  const _Legend(this.palette);
+  final WorldMapPalette palette;
 
-  TextStyle get _text => TextStyle(fontSize: 11, color: _palette.chipText);
+  @override
+  State<_Legend> createState() => _LegendState();
+}
+
+class _LegendState extends State<_Legend> {
+  bool _info = false;
+
+  WorldMapPalette get _p => widget.palette;
+  TextStyle get _text =>
+      TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _p.chipText);
 
   @override
   Widget build(BuildContext context) {
@@ -192,34 +224,49 @@ class _Legend extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: _palette.chip,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('Teachers', style: _text),
-                  for (var b = 0; b <= teacherBucketLowerBounds.length; b++)
-                    _swatch(_palette.fillFor(b), activityBucketLabel(b)),
-                  _swatch(_palette.onlineDot, 'online now', round: true),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: _palette.chip,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                'Illustrative map — borders are not authoritative.',
-                style: TextStyle(fontSize: 10, color: _palette.footerText),
+            if (_info) ...[
+              _Chip('Illustrative map — borders are not authoritative.', _p),
+              const SizedBox(height: 6),
+            ],
+            DecoratedBox(
+              decoration: BoxDecoration(color: _p.chip, borderRadius: BorderRadius.circular(14)),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Teachers', style: _text),
+                      for (var b = 0; b <= teacherBucketLowerBounds.length; b++)
+                        _item(
+                          BoxDecoration(
+                            color: _p.fillFor(b),
+                            borderRadius: BorderRadius.circular(3),
+                            border: Border.all(color: WorldMapPalette.swatchOutline, width: 0.5),
+                          ),
+                          activityBucketLabel(b),
+                        ),
+                      _item(
+                        BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: _p.online, width: 3),
+                        ),
+                        'online',
+                      ),
+                      SizedBox.square(
+                        dimension: 44,
+                        child: IconButton(
+                          tooltip: 'About this map',
+                          padding: EdgeInsets.zero,
+                          icon: Icon(Icons.info_outline, size: 18, color: _p.chipText),
+                          onPressed: () => setState(() => _info = !_info),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -228,22 +275,16 @@ class _Legend extends StatelessWidget {
     );
   }
 
-  Widget _swatch(Color color, String label, {bool round = false}) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(
-              color: color,
-              shape: round ? BoxShape.circle : BoxShape.rectangle,
-              borderRadius: round ? null : BorderRadius.circular(3),
-              border: Border.all(color: WorldMapPalette.swatchOutline, width: 0.5),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(label, style: _text),
-        ],
+  Widget _item(Decoration swatch, String label) => Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 13, height: 13, decoration: swatch),
+            const SizedBox(width: 4),
+            Text(label, style: _text),
+          ],
+        ),
       );
 }
 

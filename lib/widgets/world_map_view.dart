@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -31,6 +32,9 @@ class WorldMapView extends StatefulWidget {
     required this.selection,
     required this.bottomInset,
     required this.onTapCountry,
+    this.topInset = 0,
+    this.legendInset = 0,
+    required this.onTapCity,
     required this.onFocus,
     this.regions = const {},
     this.palette = WorldMapPalette.day,
@@ -43,8 +47,15 @@ class WorldMapView extends StatefulWidget {
   /// Height (pixels) the bottom sheet covers when a country is selected.
   final double bottomInset;
 
+  /// Heights covered by the summary at the top and the legend at the bottom.
+  final double topInset;
+  final double legendInset;
+
   /// Called with the tapped country's code, or null for ocean / disputed areas.
   final ValueChanged<String?> onTapCountry;
+
+  /// Called with a tapped city pin of the selected country.
+  final ValueChanged<String> onTapCity;
 
   /// Called when another country fills the screen (or none), once the map is still.
   final ValueChanged<String?> onFocus;
@@ -57,7 +68,7 @@ class WorldMapView extends StatefulWidget {
   State<WorldMapView> createState() => _WorldMapViewState();
 }
 
-class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderStateMixin {
+class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMixin {
   static const _padding = 24.0;
 
   TransformationController? _camera;
@@ -67,6 +78,11 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
   // dispose() when the map was never used, which Flutter does not allow
   late final AnimationController _fly;
   Matrix4Tween? _flight;
+
+  /// Pins drop in once, the first time there are any; online rings pulse.
+  late final AnimationController _drop;
+  late final AnimationController _pulse;
+  bool _dropped = false;
 
   /// Where the camera was before the first country was selected, to go back to.
   Matrix4? _beforeSelection;
@@ -100,6 +116,7 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
   Path? _lit;
   Path? _litClip;
   MapRegion? _tappedRegion;
+  Map<String, MapRegions> _regions = const {};
   String? _focus;
 
   MapGeometry get _g => widget.geometry;
@@ -109,6 +126,8 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
     super.initState();
     _fly = AnimationController(vsync: this, duration: const Duration(milliseconds: 400))
       ..addListener(_onFlyTick);
+    _drop = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
   }
 
   @override
@@ -118,6 +137,8 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
     _regionTimer?.cancel();
     _overlay?.dispose();
     _fly.dispose();
+    _drop.dispose();
+    _pulse.dispose();
     _camera?.dispose();
     super.dispose();
   }
@@ -159,9 +180,8 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
     if (!mounted || _camera == null) return;
     final m = _camera!.value;
     final code = hitTestCountry(_g, MapCamera.toMap(m, _visibleArea.center));
-    final size = code == null ? Size.zero : _g.countries[code]!.focus.size * MapCamera.scaleOf(m);
-    final fills = size.width >= _viewport.width * 0.6 || size.height >= _viewport.height * 0.6;
-    final focus = fills ? code : null;
+    final near = MapCamera.scaleOf(m) >= MapCamera.detailScale;
+    final focus = code != null && near && _fillsScreen(code, MapCamera.scaleOf(m)) ? code : null;
     if (focus == _focus) return;
     _focus = focus;
     widget.onFocus(focus);
@@ -228,19 +248,65 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
 
   // ── Taps ──────────────────────────────────────────────────────────────────
 
+  bool _fillsScreen(String code, double scale) {
+    final size = _g.countries[code]!.focus.size * scale;
+    return size.width >= _viewport.width * 0.5 || size.height >= _visibleArea.height * 0.5;
+  }
+
+  /// The loaded regions that are drawn now: never at world zoom, not even of the
+  /// selected country after pinching out. The same map while nothing changes.
+  Map<String, MapRegions> _regionsToShow() {
+    final scale = MapCamera.scaleOf(_camera!.value);
+    final show = {
+      if (scale > _minScale * 1.5)
+        for (final e in widget.regions.entries)
+          if (_fillsScreen(e.key, scale)) e.key: e.value,
+    };
+    if (!mapEquals(show, _regions)) _regions = show;
+    return _regions;
+  }
+
   void _onTapUp(TapUpDetails d) {
     final m = _camera!.value;
     final pin = _overlay!.pinAt(m, d.localPosition, widget.selection.country);
+    final city = _overlay!.cityAt(m, d.localPosition, _cities);
+    if (city != null && (pin == null || !_pinIsNearer(pin, city, d.localPosition))) {
+      HapticFeedback.lightImpact();
+      widget.onTapCity(city.id);
+      return;
+    }
     if (pin != null) {
-      _select(pin.code);
+      pin.isCluster ? _openCluster(pin) : _select(pin.members.single.code);
       return;
     }
     final point = MapCamera.toMap(m, d.localPosition);
     final code = hitTestCountry(_g, point);
-    final region = code == null ? null : widget.regions[code]?.at(point);
+    final region = code == null ? null : _regions[code]?.at(point);
     if (region != null && region.name.isNotEmpty) _showRegion(code!, region);
     if (code != null && code == widget.selection.country && region != null) return;
     _select(code);
+  }
+
+  bool _pinIsNearer(MapPin pin, MapCity city, Offset at) {
+    final m = _camera!.value;
+    return (MapCamera.toScreen(m, pin.anchor) - at).distance <
+        (MapCamera.toScreen(m, city.position) - at).distance;
+  }
+
+  /// Zooms to a cluster's countries, at least far enough that it comes apart.
+  void _openCluster(MapPin pin) {
+    HapticFeedback.lightImpact();
+    _userMoved = true;
+    var box = Rect.fromPoints(pin.members.first.anchor, pin.members.first.anchor);
+    for (final p in pin.members) {
+      box = box.expandToInclude(Rect.fromPoints(p.anchor, p.anchor));
+    }
+    _flyTo(MapCamera.fit(
+      box,
+      _viewport,
+      padding: EdgeInsets.fromLTRB(70, 90, 70, math.max(90, widget.bottomInset + 40)),
+      minScale: _minScale,
+    ));
   }
 
   void _select(String? code) {
@@ -306,10 +372,11 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
     final at = _downAt;
     if (at == null || _camera == null || _tappedRegion != null) return;
     final point = MapCamera.toMap(_camera!.value, at);
-    final code = _overlay?.pinAt(_camera!.value, at, widget.selection.country)?.code ??
-        hitTestCountry(_g, point);
+    final pin = _overlay?.pinAt(_camera!.value, at, widget.selection.country);
+    if (pin != null && pin.isCluster) return;
+    final code = pin?.members.single.code ?? hitTestCountry(_g, point);
     final shape = code == null ? null : _g.countries[code]!;
-    final region = code == null ? null : widget.regions[code]?.at(point);
+    final region = code == null || pin != null ? null : _regions[code]?.at(point);
     setState(() {
       _lit = region?.path ?? shape?.detail;
       _litClip = region == null ? null : shape!.detail;
@@ -325,6 +392,9 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
+  /// The phone's "reduce motion" setting.
+  bool _still(BuildContext context) => MediaQuery.disableAnimationsOf(context);
+
   void _dropOverlay() {
     _overlay?.dispose();
     _overlay = null;
@@ -338,6 +408,17 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
       _dropOverlay();
       _citiesOf = null;
     }
+    if (widget.stats.isNotEmpty && !_dropped) {
+      _dropped = true;
+      if (_still(context)) {
+        _drop.value = 1;
+      } else {
+        _drop.forward();
+      }
+    }
+    final pulse = !_still(context) && widget.stats.values.any((s) => (s.online ?? 0) > 0);
+    if (pulse && !_pulse.isAnimating) _pulse.repeat(reverse: true);
+    if (!pulse && _pulse.isAnimating) _pulse.reset();
     if (_overlay == null) {
       final locale = Localizations.localeOf(context);
       _overlay = MapOverlay(
@@ -380,6 +461,7 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
         });
       }
       final camera = _camera!;
+      final regions = _regionsToShow();
       return Listener(
         onPointerDown: _onPointerDown,
         onPointerMove: _onPointerMove,
@@ -418,7 +500,7 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
                           strokeScale: _strokeScale,
                           useDetail: _useDetail,
                           selected: widget.selection.country,
-                          regions: widget.regions,
+                          regions: regions,
                         ),
                       ),
                     ),
@@ -433,14 +515,31 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
               Positioned.fill(
                 child: IgnorePointer(
                   child: CustomPaint(
+                    painter: MapOnlinePainter(
+                      camera: camera,
+                      pulse: _pulse,
+                      drop: _drop,
+                      overlay: _overlay!,
+                      selected: widget.selection.country,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
                     painter: WorldMapOverlayPainter(
                       camera: camera,
+                      drop: _drop,
+                      insets: EdgeInsets.only(
+                        top: widget.topInset,
+                        bottom: math.max(widget.bottomInset, widget.legendInset),
+                      ),
                       overlay: _overlay!,
-                      // the selected country's own pin is hidden: the sheet says it
                       selected: widget.selection.country,
                       cities: _cities,
                       highlightedCityId: widget.selection.cityId,
-                      regions: widget.regions,
+                      regions: regions,
                       tappedRegion: _tappedRegion,
                     ),
                   ),

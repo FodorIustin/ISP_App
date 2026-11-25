@@ -177,7 +177,8 @@ void main() {
     late _Fake fake;
 
     Future<void> pump(WidgetTester tester, MapStats first) async {
-      await tester.binding.setSurfaceSize(const Size(400, 800));
+      noMotion(tester);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       fake = _Fake()..controller.add(first);
       await tester.pumpWidget(ProviderScope(

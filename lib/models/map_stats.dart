@@ -16,6 +16,13 @@ class MapStats {
   final bool loaded;
 }
 
+/// World totals for the line above the map, only from what the server published: a
+/// restricted country counts as a country, but has no online number to add.
+({int countries, int online}) mapSummary(Iterable<CountryStats> stats) => (
+      countries: stats.length,
+      online: stats.fold(0, (sum, s) => sum + (s.online ?? 0)),
+    );
+
 enum MapStatsStatus {
   live,
 

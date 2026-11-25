@@ -81,9 +81,25 @@ every region left out.
 
 ### Look
 
-All colours are in `lib/widgets/world_map_palette.dart`: one palette, dark blue land on a
-light sea. Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth
-1:50m) are only drawn, never tapped; rivers from a little above world zoom.
+All colours are in `lib/widgets/world_map_palette.dart`: navy land, light sea, three steps
+up to Teal for countries with teachers. Lakes and main rivers (`water.json`,
+`scripts/map/water.mjs`, Natural Earth 1:50m) are only drawn, never tapped; rivers from a
+little above world zoom. Region borders are drawn only for a selected country or one that
+fills the screen, never at world zoom.
+
+### Pins and names
+
+- Pins closer than 44 points merge into a cluster (`clusterPins`), so every pin has a
+  44×44 touch area of its own; tapping a cluster zooms until it comes apart. City pins
+  have 44×44 too, but don't merge: between close cities the nearer one wins.
+- A cluster shows the sum. A "fewer than 3" country counts as 1 in it and adds a "+"
+  ("6+" = at least 6): the app never learns, and never shows, its real number.
+- Gold ring = someone is online. It pulses, and pins drop in on opening, unless the
+  phone's "reduce motion" is on.
+- Names: at world zoom only countries with a pin of their own; others from
+  `MapOverlay.otherNamesFrom`. Never overlapping, over a pin, or cut off.
+- The summary counts every country with teachers; "online now" adds only what the server
+  publishes, so restricted countries add nothing to it.
 
 ## City on the user (Phase 4)
 

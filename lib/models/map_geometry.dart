@@ -50,14 +50,10 @@ class MapCountryShape {
     required this.label,
     required this.world,
     required this.detail,
-    required this.shade,
     required this.regionCount,
   });
 
   final String code;
-
-  /// 1–7, never the same as a neighbour's: which shade of blue it is drawn in.
-  final int shade;
 
   /// Regions in assets/map/regions/XX.json; 0 when there is no such file.
   final int regionCount;

@@ -17,11 +17,16 @@ class WorldMapPalette {
     required this.pin,
     required this.pinText,
     required this.pinOutline,
-    required this.onlineDot,
+    required this.cluster,
+    required this.clusterText,
+    required this.clusterOutline,
+    required this.online,
     required this.cityPin,
     required this.label,
-    required this.regionLabel,
     required this.labelHalo,
+    required this.labelOnTeal,
+    required this.labelOnTealHalo,
+    required this.labelChip,
     required this.bar,
     required this.barText,
     required this.chip,
@@ -36,8 +41,8 @@ class WorldMapPalette {
 
   final Color ocean;
 
-  /// Countries with no teachers: one blue per MapCountryShape.shade (1–7).
-  final List<Color> land;
+  /// Countries with no teachers.
+  final Color land;
 
   /// Teal steps for 1–4, 5–14, 15+ teachers (see teacherBucketLowerBounds).
   final List<Color> activity;
@@ -57,13 +62,23 @@ class WorldMapPalette {
   final Color pin;
   final Color pinText;
   final Color pinOutline;
-  final Color onlineDot;
+  /// Several countries' pins in one.
+  final Color cluster;
+  final Color clusterText;
+  final Color clusterOutline;
+
+  /// The ring around a pin: someone there is online.
+  final Color online;
   final Color cityPin;
 
-  /// Names on the map.
+  /// Names on dark land and (cities, regions) on Teal.
   final Color label;
-  final Color regionLabel;
   final Color labelHalo;
+  final Color labelOnTeal;
+  final Color labelOnTealHalo;
+
+  /// Behind the name of a country with a pin: it may lie over land or sea.
+  final Color labelChip;
 
   /// App bar, and the legend and notes above the map.
   final Color bar;
@@ -79,10 +94,8 @@ class WorldMapPalette {
   final double selectedWidth;
   final List<double> glowWidths;
 
-  Color landFor(int shade) => land[(shade - 1) % land.length];
-
-  /// Fill for a country with teachers, in colour step [bucket] (1–3).
-  Color fillFor(int bucket) => bucket <= 0 ? land.first : activity[bucket - 1];
+  /// Fill for a country in colour step [bucket] (0 = no teachers).
+  Color fillFor(int bucket) => bucket <= 0 ? land : activity[bucket - 1];
 
   // ── Brand ───────────────────────────────────────────────────────────────────
   static const royalBlue = Color(0xFF003E6D);
@@ -92,36 +105,33 @@ class WorldMapPalette {
 
   // ── The map: light sea, dark blue land ──────────────────────────────────────
   static const day = WorldMapPalette(
-    ocean: Color(0xFFC3DFF0),
-    land: [
-      royalBlue,
-      Color(0xFF0C4A7B),
-      Color(0xFF003560),
-      Color(0xFF145486),
-      Color(0xFF06447A),
-      Color(0xFF1D5C8E),
-      Color(0xFF0A3F6B),
-    ],
-    activity: [Color(0xFF217A93), Color(0xFF2E97AF), teal],
-    glow: Color(0x803EB1C8),
+    ocean: Color(0xFFDCE9F3),
+    land: Color(0xFF17446B),
+    activity: [Color(0xFF9EE6F1), Color(0xFF66CCDE), teal],
+    glow: Color(0x8C3EB1C8),
     disputed: Color(0xFF8C97A3),
-    border: Color(0xFF6098C4),
-    regionBorder: Color(0xCCD3F0F8),
-    river: Color(0xD9C3DFF0),
+    border: Color(0xFF5C88AE),
+    regionBorder: Color(0xB30B3A5E),
+    river: Color(0xD9DCE9F3),
     pressed: Color(0x40FFFFFF),
     selectedOutline: gold,
     pin: Color(0xFFFFFFFF),
     pinText: royalBlue,
     pinOutline: Color(0xFF02284A),
-    onlineDot: gold,
+    cluster: royalBlue,
+    clusterText: Color(0xFFFFFFFF),
+    clusterOutline: Color(0xFFFFFFFF),
+    online: gold,
     cityPin: orange,
     label: Color(0xFFFFFFFF),
-    regionLabel: Color(0xFFFFFFFF),
-    labelHalo: Color(0xF2022E52),
+    labelHalo: Color(0xF2123857),
+    labelOnTeal: Color(0xFF04283F),
+    labelOnTealHalo: Color(0xE6D8F6FA),
+    labelChip: Color(0xD9042C4D),
     bar: Color(0xFFFFFFFF),
     barText: royalBlue,
-    chip: Color(0xE6FFFFFF),
-    chipText: Color(0xFF33414D),
+    chip: Color(0xF2FFFFFF),
+    chipText: Color(0xFF1E2E3B),
     footerText: Color(0xFF33566F),
   );
 

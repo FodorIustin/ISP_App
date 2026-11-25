@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:my_app/models/map_geometry.dart';
 import 'package:my_app/models/map_regions.dart';
 import 'package:my_app/providers/world_map_providers.dart';
@@ -25,3 +26,11 @@ MapRegions loadTestRegions(String code) => _regions[code] ??=
 /// The real regions, without the isolate (which widget tests can't wait for).
 final testRegionsOverride = mapRegionsProvider.overrideWith((ref, code) async =>
     loadTestGeometry().countries[code]!.regionCount == 0 ? null : loadTestRegions(code));
+
+/// As with the phone's "reduce motion" on: the online rings would pulse for ever, and
+/// pumpAndSettle waits for animations to end.
+void noMotion(WidgetTester tester) {
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+}

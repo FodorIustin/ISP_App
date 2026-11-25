@@ -52,7 +52,7 @@ class WorldMapPainter extends CustomPainter {
 
     for (final c in geometry.countries.values) {
       if (buckets.containsKey(c.code)) continue;
-      fill.color = palette.landFor(c.shade);
+      fill.color = palette.land;
       canvas.drawPath(shape(c), fill);
     }
     // the glow lies over the neighbours and the sea, under the countries themselves

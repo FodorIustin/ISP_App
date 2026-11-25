@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui';
 
 /// Text that may be shown on the map, most important first.
@@ -12,7 +11,7 @@ class LabelCandidate<T> {
 }
 
 /// Places labels one by one, skipping every one that would overlap a label already
-/// placed or anything in [occupied] (pins). [visible] limits it to the screen.
+/// placed or anything in [occupied] (pins), or stick out of [visible].
 List<(T, Rect)> placeLabels<T>(
   Iterable<LabelCandidate<T>> candidates, {
   required Rect visible,
@@ -23,7 +22,7 @@ List<(T, Rect)> placeLabels<T>(
   final placed = <(T, Rect)>[];
   for (final c in candidates) {
     for (final box in c.boxes) {
-      if (!visible.overlaps(box)) continue;
+      if (!_within(visible, box)) continue;
       final grown = box.inflate(gap);
       if (taken.any(grown.overlaps)) continue;
       taken.add(box);
@@ -34,43 +33,51 @@ List<(T, Rect)> placeLabels<T>(
   return placed;
 }
 
-/// Pushes pins that overlap apart, so each stays readable and tappable (Europe at
-/// world zoom). Returns how far each is moved, in pixels. The result depends only on
-/// the zoom, not on panning.
-///
-/// It starts from the map spread out until pins have room and shrinks it step by step,
-/// pushing as it goes: so pins keep their places relative to each other (Bulgaria's
-/// stays south of Romania's).
-List<Offset> spreadPins(List<Offset> anchors, List<double> radii, double scale,
-    {double maxMove = 44}) {
-  final at = [for (final a in anchors) a * scale];
-  final move = List.filled(at.length, Offset.zero);
+bool _within(Rect outer, Rect inner) =>
+    inner.left >= outer.left &&
+    inner.top >= outer.top &&
+    inner.right <= outer.right &&
+    inner.bottom <= outer.bottom;
 
-  bool push(double f) {
-    var moved = false;
-    for (var i = 0; i < at.length; i++) {
-      for (var j = i + 1; j < at.length; j++) {
-        final d = (at[j] - at[i]) * f + move[j] - move[i];
-        final want = radii[i] + radii[j] + 1;
-        if (d.dx.abs() >= want || d.dy.abs() >= want) continue;
-        final dist = d.distance;
-        if (dist >= want - 0.1) continue;
-        // same spot: any fixed direction, different per pin
-        final dir = dist < 0.01 ? Offset.fromDirection(j * 2.4) : d / dist;
-        final by = dir * ((want - dist) / 2);
-        move[i] -= by;
-        move[j] += by;
-        moved = true;
+/// Groups points that are too close at this [scale] (pixels per map unit): closer than
+/// [size] in both directions, so that afterwards every group has a [size]×[size] touch
+/// area of its own. Depends only on the zoom, never on panning.
+///
+/// Returns lists of indices into [anchors]; a group sits at its [groupCentre].
+List<List<int>> clusterPins(List<Offset> anchors, List<double> weights, double scale,
+    {double size = 44}) {
+  final groups = [for (var i = 0; i < anchors.length; i++) [i]];
+  final centres = [...anchors];
+  while (true) {
+    // the closest pair first, so the result doesn't depend on the order
+    var best = double.infinity;
+    var a = -1, b = -1;
+    for (var i = 0; i < groups.length; i++) {
+      for (var j = i + 1; j < groups.length; j++) {
+        final d = (centres[i] - centres[j]) * scale;
+        if (d.dx.abs() >= size || d.dy.abs() >= size) continue;
+        if (d.distance < best) {
+          best = d.distance;
+          a = i;
+          b = j;
+        }
       }
     }
-    return moved;
+    if (a < 0) return groups;
+    groups[a].addAll(groups.removeAt(b));
+    centres
+      ..removeAt(b)
+      ..[a] = groupCentre(groups[a], anchors, weights);
   }
+}
 
-  const spread = 4.0, steps = 12;
-  for (var s = 0; s <= steps; s++) {
-    final f = math.pow(spread, 1 - s / steps).toDouble();
-    final rounds = s == steps ? 12 : 2;
-    for (var k = 0; k < rounds && push(f); k++) {}
+/// Where a group is: nearer to its bigger members.
+Offset groupCentre(List<int> group, List<Offset> anchors, List<double> weights) {
+  var sum = Offset.zero;
+  var total = 0.0;
+  for (final i in group) {
+    sum += anchors[i] * weights[i];
+    total += weights[i];
   }
-  return [for (final m in move) m * math.min(1.0, maxMove / math.max(m.distance, 1e-6))];
+  return sum / total;
 }
