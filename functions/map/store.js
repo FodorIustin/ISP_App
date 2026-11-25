@@ -47,7 +47,6 @@ function writeCountry(w, db, code, priv, privacy, deps, force = false) {
 async function applyPresenceEvent(db, uid, status, deps) {
   const online = isOnline(status);
   const at = lastChangedOf(status);
-  const privacy = await deps.privacy();
 
   return db.runTransaction(async (tx) => {
     const presenceRef = db.collection(PRESENCE).doc(uid);
@@ -72,6 +71,7 @@ async function applyPresenceEvent(db, uid, status, deps) {
       code = (stored && stored.countryCode) || null;
     }
     const privSnap = code ? await tx.get(db.collection(PRIVATE).doc(code)) : null;
+    const privacy = code ? await deps.privacy(tx) : null;
 
     tx.set(presenceRef, { online, lastChanged: at, countryCode: code });
     if (code) {
@@ -102,7 +102,6 @@ const sameCities = (a, b) => {
  * The online counter is left as the presence trigger keeps it.
  */
 async function recountTeachers(db, deps) {
-  const privacy = await deps.privacy();
   const users = await readUsers(db);
   const counts = countTeachers(users, deps.places);
   const existing = new Map((await db.collection(PRIVATE).get()).docs.map((d) => [d.id, d.data()]));
@@ -115,6 +114,7 @@ async function recountTeachers(db, deps) {
     await db.runTransaction(async (tx) => {
       const ref = db.collection(PRIVATE).doc(code);
       const snap = await tx.get(ref);
+      const privacy = await deps.privacy(tx);
       const priv = snap.exists ? snap.data() : { online: 0 };
       priv.teachers = want.teachers;
       priv.cities = want.cities;
@@ -156,22 +156,21 @@ async function reconcileAll(db, deps) {
   return { users: users.length, presence: presence.length, countries: codes.size };
 }
 
-/** config/mapPrivacy changed: every public document again, from the private ones. */
-async function republishAll(db, privacy, deps) {
-  const snap = await db.collection(PRIVATE).get();
-  let batch = db.batch();
-  let ops = 0;
-  for (const doc of snap.docs) {
-    writeCountry(batch, db, doc.id, doc.data(), privacy, deps, true);
-    ops += 2;
-    if (ops >= 400) {
-      await batch.commit();
-      batch = db.batch();
-      ops = 0;
-    }
+/**
+ * config/mapPrivacy changed: every public document again, from the private ones.
+ * One transaction per country, with the list as it is now: two quick changes can't
+ * end with the older list, and a counter moving at the same time is not lost.
+ */
+async function republishAll(db, deps) {
+  const refs = (await db.collection(PRIVATE).select().get()).docs.map((d) => d.ref);
+  for (const ref of refs) {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const privacy = await deps.privacy(tx);
+      if (snap.exists) writeCountry(tx, db, ref.id, snap.data(), privacy, deps, true);
+    });
   }
-  if (ops > 0) await batch.commit();
-  return { countries: snap.size };
+  return { countries: refs.length };
 }
 
 module.exports = {

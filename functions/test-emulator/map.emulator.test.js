@@ -153,6 +153,25 @@ test('one user on two devices: offline only when both are gone', async () => {
   assert.equal((await data('presence/u1')).online, false);
 });
 
+test('a country just marked sensitive stays hidden when someone comes online', async () => {
+  // onPresenceChanged has already run (earlier tests), so a privacy list it kept in
+  // memory would be the old one: it must use the list as it is now
+  const ts = admin.database.ServerValue.TIMESTAMP;
+  await db.doc('config/mapPrivacy').set({ sensitiveCountries: ['KH'], minCityCount: 3 });
+  await waitFor('KH restricted', async () => {
+    const d = await data('mapStats/KH');
+    return d && d.online === undefined;
+  });
+  await rtdb.ref('status/k2').update({ 'connections/a': true, lastChanged: ts });
+  await waitFor('k2 counted', async () => (await data('mapStatsPrivate/KH')).online === 1);
+  assert.deepEqual(await data('mapStats/KH'), { teachers: 4 });
+  // back to normal for the next tests
+  await rtdb.ref('status/k2').update({ 'connections/a': null, lastChanged: ts });
+  await waitFor('k2 gone', async () => (await data('mapStatsPrivate/KH')).online === 0);
+  await db.doc('config/mapPrivacy').set({ sensitiveCountries: [], minCityCount: 3 });
+  await waitFor('KH public again', async () => (await data('mapStats/KH')).online === 0);
+});
+
 test('out-of-order events are ignored', async () => {
   const apply = (s) => mapStore.applyPresenceEvent(db, 'u2', s, deps);
   assert.equal(await apply({ connections: { x: true }, lastChanged: 2000 }), 'online');

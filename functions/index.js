@@ -192,15 +192,13 @@ const mapStore = require('./map/store');
 
 const MAP = { region: 'us-central1', serviceAccount: TRANSLATION.serviceAccount };
 
-// config/mapPrivacy, re-read at most every 5 minutes (and at once when it changes)
-let mapPrivacyCache = { at: 0, data: null };
-async function mapPrivacy() {
-  if (mapPrivacyCache.data && Date.now() - mapPrivacyCache.at < 5 * 60 * 1000) {
-    return mapPrivacyCache.data;
-  }
-  const snap = await admin.firestore().doc('config/mapPrivacy').get();
-  mapPrivacyCache = { at: Date.now(), data: mapLogic.normalisePrivacy(snap.exists ? snap.data() : null) };
-  return mapPrivacyCache.data;
+// config/mapPrivacy, never cached: each function runs in its own instances, so one that
+// kept an old list in memory could publish a country that was just marked sensitive.
+// With a transaction, the read is part of it (a change in between retries it).
+async function mapPrivacy(tx) {
+  const ref = admin.firestore().doc('config/mapPrivacy');
+  const snap = await (tx ? tx.get(ref) : ref.get());
+  return mapLogic.normalisePrivacy(snap.exists ? snap.data() : null);
 }
 
 function mapDeps() {
@@ -243,10 +241,7 @@ exports.reconcileMapStats = onSchedule(
 // ISP changed the privacy settings: every public document again
 exports.onMapPrivacyWritten = onDocumentWritten(
   { document: 'config/mapPrivacy', region: MAP.region, serviceAccount: MAP.serviceAccount },
-  async (event) => {
-    const after = event.data && event.data.after;
-    const privacy = mapLogic.normalisePrivacy(after && after.exists ? after.data() : null);
-    mapPrivacyCache = { at: Date.now(), data: privacy };
-    console.log('onMapPrivacyWritten', await mapStore.republishAll(admin.firestore(), privacy, mapDeps()));
+  async () => {
+    console.log('onMapPrivacyWritten', await mapStore.republishAll(admin.firestore(), mapDeps()));
   },
 );
