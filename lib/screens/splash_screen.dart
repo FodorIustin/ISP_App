@@ -5,7 +5,19 @@ import 'package:go_router/go_router.dart';
 import '../services/auth_service.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({super.key, this.findRoute = _findRoute, this.signOut = _signOut});
+
+  /// Where to go after the intro, and how to sign out (replaced in tests).
+  final Future<String> Function() findRoute;
+  final Future<void> Function() signOut;
+
+  static Future<String> _findRoute() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return '/language';
+    return await AuthService().hasProfile(user.uid) ? '/home' : '/register-profile';
+  }
+
+  static Future<void> _signOut() => AuthService().signOut();
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -28,6 +40,8 @@ class _SplashScreenState extends State<SplashScreen>
 
   late final AnimationController _trianglesController;
   late final Animation<double> _trianglesFade;
+
+  bool _failed = false;
 
   static const String _tagline = 'EQUIPPING EDUCATORS TO CHANGE THE WORLD';
 
@@ -113,14 +127,28 @@ class _SplashScreenState extends State<SplashScreen>
 
     await Future.delayed(const Duration(milliseconds: 1500));
     if (!mounted) return;
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      final hasProfile = await AuthService().hasProfile(user.uid);
-      if (!mounted) return;
-      context.go(hasProfile ? '/home' : '/register-profile');
-    } else {
-      context.go('/language');
+    await _continue();
+  }
+
+  /// Never hangs: anything that fails or takes too long shows the error message.
+  Future<void> _continue() async {
+    if (_failed) setState(() => _failed = false);
+    try {
+      final route = await widget.findRoute().timeout(const Duration(seconds: 15));
+      if (mounted) context.go(route);
+    } catch (e) {
+      debugPrint('splash: $e');
+      if (mounted) setState(() => _failed = true);
     }
+  }
+
+  Future<void> _signInAgain() async {
+    try {
+      await widget.signOut().timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('splash sign-out: $e'); // the sign-in replaces the session anyway
+    }
+    if (mounted) context.go('/language');
   }
 
   @override
@@ -191,17 +219,54 @@ class _SplashScreenState extends State<SplashScreen>
                   ),
                 ),
                 const SizedBox(height: 20),
-                // Pulsing dots
-                AnimatedBuilder(
-                  animation: _dotsFade,
-                  builder: (context, _) => Opacity(
-                    opacity: _dotsFade.value,
-                    child: const _PulsingDots(),
+                if (_failed)
+                  _StartError(onRetry: _continue, onSignIn: _signInAgain)
+                else
+                  // Pulsing dots
+                  AnimatedBuilder(
+                    animation: _dotsFade,
+                    builder: (context, _) => Opacity(
+                      opacity: _dotsFade.value,
+                      child: const _PulsingDots(),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StartError extends StatelessWidget {
+  const _StartError({required this.onRetry, required this.onSignIn});
+
+  final VoidCallback onRetry;
+  final VoidCallback onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Column(
+        children: [
+          const Text(
+            "We couldn't load your account. Check your connection and try again.",
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: Color(0xff555555)),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: onRetry,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xff003e6d),
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
+            child: const Text('Try again'),
+          ),
+          TextButton(onPressed: onSignIn, child: const Text('Sign in again')),
         ],
       ),
     );

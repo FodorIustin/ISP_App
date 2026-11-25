@@ -193,6 +193,12 @@ flutter run -d "iPhone 17" --dart-define=USE_EMULATORS=true --dart-define=EMULAT
 flutter run -d "iPhone 17 Pro" --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_USER=ben
 ```
 
+The demo Firebase app is set up natively (`AppDelegate.swift`, Debug builds only) before
+any plugin loads, so its sign-in is stored separately from the real one. Don't replace the
+default Firebase app from Dart instead: iOS Firebase Auth remembers where it stores the
+sign-in by app *name*, so the emulator account would overwrite the real one (this
+happened). After switching modes use `flutter run` again, not hot restart.
+
 `EMULATOR_USER` signs in as a seeded user. The seed refuses to run unless every
 `*_EMULATOR_HOST` is set to an address on this computer (the `.sh` sets them).
 Scheduled functions don't run in the emulators; the seed calls the same code once.

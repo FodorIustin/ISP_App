@@ -1,2 +1,7 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
+
+// Debug builds only: lets AppDelegate see --dart-define=USE_EMULATORS=true. Not in
+// Release.xcconfig (also used by Profile), so it is empty there.
+EMULATOR_DART_DEFINES=$(DART_DEFINES)
+SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG

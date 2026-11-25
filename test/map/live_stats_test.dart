@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_app/firebase_options.dart';
 import 'package:my_app/models/map_stats.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
@@ -146,12 +147,25 @@ void main() {
 
   test('emulators are off unless asked for, and never use the real project', () {
     expect(useEmulators, isFalse);
-    final o = emulatorOptions(const FirebaseOptions(
-        apiKey: 'real', appId: '1:1:ios:9abc', messagingSenderId: '1',
-        projectId: 'ispapp-9f09d', storageBucket: 'ispapp-9f09d.firebasestorage.app'));
+    const o = emulatorOptions;
     expect(o.projectId, startsWith('demo-'));
     expect('${o.asMap}', isNot(contains('9f09d')));
-    expect(o.apiKey, isNot('real'));
-    expect(o.appId, isNot('1:1:ios:9abc'));
+    expect(o.apiKey, isNot(DefaultFirebaseOptions.ios.apiKey));
+    expect(o.appId, isNot(DefaultFirebaseOptions.ios.appId));
+
+    // set up natively with the same values, before any plugin
+    final native = File('ios/Runner/AppDelegate.swift').readAsStringSync();
+    for (final v in [o.apiKey, o.appId, o.projectId, o.storageBucket!, o.databaseURL!]) {
+      expect(native, contains('"$v"'));
+    }
+    expect(File('ios/Flutter/Release.xcconfig').readAsStringSync(),
+        isNot(contains('EMULATOR_DART_DEFINES')));
+  });
+
+  test('emulator accounts are recognised', () {
+    expect(isEmulatorEmail('ana@example.com'), isTrue);
+    expect(isEmulatorEmail('someone@gmail.com'), isFalse);
+    expect(isEmulatorEmail('x@notexample.com'), isFalse);
+    expect(isEmulatorEmail(null), isFalse);
   });
 }

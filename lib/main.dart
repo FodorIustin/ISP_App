@@ -134,11 +134,12 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (useEmulators) {
     // local emulators, debug builds only (docs/world-map.md)
-    await startWithEmulators(DefaultFirebaseOptions.currentPlatform);
+    await startWithEmulators();
   } else {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    await dropEmulatorSession();
   }
   await GoogleSignIn.instance.initialize(
     clientId: '30164116362-7dru1hifp7gqkeoisecca55jnefersip.apps.googleusercontent.com',

@@ -2,11 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-// part of firebase_core (no new package); only used here, in debug builds
-// ignore: depend_on_referenced_packages
-import 'package:firebase_core_platform_interface/firebase_core_platform_interface.dart';
-// ignore: depend_on_referenced_packages, implementation_imports
-import 'package:firebase_core_platform_interface/src/pigeon/messages.pigeon.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
@@ -30,40 +25,31 @@ const String emulatorDatabaseUrl = 'https://$emulatorProject-default-rtdb.fireba
 
 const String _host = '127.0.0.1'; // the Simulator shares the Mac's network
 
-/// The real options with everything that leads to the real project replaced. The
-/// app id differs too, so a real account signed in on this Simulator is not picked
-/// up (the sign-in is stored per app id).
-FirebaseOptions emulatorOptions(FirebaseOptions real) => FirebaseOptions(
-      apiKey: 'AIzaSyDemoDemoDemoDemoDemoDemoDemoDemo0',
-      appId: real.appId.replaceFirst(RegExp(r'[0-9a-f]+$'), '00000000000000000000de'),
-      messagingSenderId: real.messagingSenderId,
-      projectId: emulatorProject,
-      storageBucket: '$emulatorProject.appspot.com',
-      databaseURL: emulatorDatabaseUrl,
-      iosBundleId: real.iosBundleId,
-    );
+/// Nothing in here leads to the real project. The app id matters too: iOS stores the
+/// sign-in per app id. Same values as in ios/Runner/AppDelegate.swift.
+const FirebaseOptions emulatorOptions = FirebaseOptions(
+  apiKey: 'AIzaSyDemoDemoDemoDemoDemoDemoDemoDemo0',
+  appId: '1:30164116362:ios:00000000000000000000de',
+  messagingSenderId: '30164116362',
+  projectId: emulatorProject,
+  storageBucket: '$emulatorProject.appspot.com',
+  databaseURL: emulatorDatabaseUrl,
+);
+
+/// Seeded accounts use this domain. It is reserved (RFC 2606), so no real account can.
+const String emulatorEmailDomain = '@example.com';
 
 /// Firebase.initializeApp for the emulators; call it instead of that one.
-Future<void> startWithEmulators(FirebaseOptions real) async {
-  final demo = emulatorOptions(real);
-  try {
-    await Firebase.initializeApp(options: demo);
-  } on FirebaseException catch (e) {
-    if (e.code != 'duplicate-app') rethrow;
-    // iOS sets up the default app from GoogleService-Info.plist before Dart runs, and
-    // FlutterFire won't delete a default app: replace it with the demo one.
-    await FirebaseAppHostApi().delete(defaultFirebaseAppName);
-    // ignore: invalid_use_of_visible_for_testing_member
-    MethodChannelFirebase.appInstances.remove(defaultFirebaseAppName);
-    await Firebase.initializeApp(options: demo);
-  }
-  await _connect();
-}
-
-Future<void> _connect() async {
-  final project = Firebase.app().options.projectId;
-  if (project != emulatorProject) {
-    throw StateError('USE_EMULATORS: expected $emulatorProject, got $project');
+///
+/// The default app was already set up natively (AppDelegate) with the same options;
+/// this only attaches to it. If the native app is the real one (Android, or a build
+/// without the native part), this throws and nothing is replaced: replacing it would
+/// put the emulator sign-in where the real one is stored.
+Future<void> startWithEmulators() async {
+  await Firebase.initializeApp(options: emulatorOptions);
+  final actual = Firebase.app().options;
+  if (actual.projectId != emulatorProject || actual.appId != emulatorOptions.appId) {
+    throw StateError('USE_EMULATORS: expected $emulatorProject, got ${actual.projectId}');
   }
   await FirebaseAuth.instance.useAuthEmulator(_host, 9099);
   FirebaseFirestore.instance.useFirestoreEmulator(_host, 8080);
@@ -74,9 +60,25 @@ Future<void> _connect() async {
   await FirebaseStorage.instance.useStorageEmulator(_host, 9199);
 
   if (_emulatorUser.isEmpty) return;
-  const email = '$_emulatorUser@example.com';
-  if (FirebaseAuth.instance.currentUser?.email != email) {
-    await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: 'emulator');
+  const email = '$_emulatorUser$emulatorEmailDomain';
+  try {
+    if (FirebaseAuth.instance.currentUser?.email != email) {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: 'emulator');
+    }
+    debugPrint('EMULATORS: $emulatorProject, signed in as $email');
+  } on FirebaseAuthException catch (e) {
+    debugPrint('EMULATORS: could not sign in as $email (started and seeded?): $e');
   }
-  debugPrint('EMULATORS: $emulatorProject, signed in as $email');
 }
+
+/// Real project, debug builds: an emulator account must never be used here. (Builds
+/// before the native part of [startWithEmulators] saved it over the real sign-in.)
+Future<void> dropEmulatorSession() async {
+  if (!kDebugMode) return;
+  if (!isEmulatorEmail(FirebaseAuth.instance.currentUser?.email)) return;
+  debugPrint('Signed out a leftover emulator account.');
+  await FirebaseAuth.instance.signOut();
+}
+
+bool isEmulatorEmail(String? email) =>
+    email != null && email.toLowerCase().endsWith(emulatorEmailDomain);
