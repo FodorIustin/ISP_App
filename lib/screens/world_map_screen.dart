@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,7 +29,8 @@ class WorldMapScreen extends ConsumerWidget {
     final select = ref.read(mapSelectionProvider.notifier);
 
     final g = geometry.value;
-    final s = stats.value;
+    final live = stats.value;
+    final s = live?.countries;
     final ready = g != null && s != null;
     final error = geometry.error ?? stats.error;
 
@@ -43,7 +46,7 @@ class WorldMapScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Find a country',
             icon: const Icon(Icons.search),
-            onPressed: ready ? () => _openSearch(context, g, s, select) : null,
+            onPressed: ready && s.isNotEmpty ? () => _openSearch(context, g, s, select) : null,
           ),
         ],
       ),
@@ -69,6 +72,12 @@ class WorldMapScreen extends ConsumerWidget {
                           ),
                         ),
                         const Positioned(left: 12, right: 12, bottom: 0, child: _Legend()),
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          top: 12,
+                          child: IgnorePointer(child: Center(child: _Note(_noteFor(live!)))),
+                        ),
                         Positioned.fill(
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 250),
@@ -99,6 +108,15 @@ class WorldMapScreen extends ConsumerWidget {
     );
   }
 
+  static String? _noteFor(MapStats live) {
+    if (live.stale) {
+      return live.countries.isEmpty
+          ? "You're offline. The numbers will appear when you're connected."
+          : "You're offline. Showing the last numbers.";
+    }
+    return live.countries.isEmpty ? 'No teachers on the map yet.' : null;
+  }
+
   Future<void> _openSearch(
     BuildContext context,
     MapGeometry g,
@@ -113,6 +131,68 @@ class WorldMapScreen extends ConsumerWidget {
     ]..sort((a, b) => a.name.compareTo(b.name));
     final code = await showCountrySearch(context, entries);
     if (code != null) select.selectCountry(code);
+  }
+}
+
+/// A quiet line above the map. A new note waits a moment, so the instant between
+/// cached and live numbers when the map opens doesn't flash one.
+class _Note extends StatefulWidget {
+  const _Note(this.text);
+  final String? text;
+
+  @override
+  State<_Note> createState() => _NoteState();
+}
+
+class _NoteState extends State<_Note> {
+  static const _delay = Duration(seconds: 2);
+  Timer? _timer;
+  String? _shown;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(_Note old) {
+    super.didUpdateWidget(old);
+    if (widget.text != old.text) _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    if (widget.text == null) {
+      _shown = null; // called before build: no setState needed
+    } else {
+      _timer = Timer(_delay, () => setState(() => _shown = widget.text));
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _shown;
+    if (text == null) return const SizedBox.shrink();
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: Color(0xFF33414D))),
+      ),
+    );
   }
 }
 

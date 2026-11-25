@@ -16,12 +16,15 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
+import 'package:my_app/services/map_stats_repository.dart';
 
 const _auto = bool.fromEnvironment('MAP_BENCH_AUTO', defaultValue: true);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final container = ProviderContainer();
+  final container = ProviderContainer(overrides: [
+    mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
+  ]);
   runApp(UncontrolledProviderScope(
     container: container,
     child: MaterialApp(

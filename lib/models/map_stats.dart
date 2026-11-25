@@ -1,3 +1,14 @@
+/// All countries with teachers, and whether the numbers are live.
+class MapStats {
+  const MapStats(this.countries, {this.stale = false});
+
+  /// ISO code → public stats.
+  final Map<String, CountryStats> countries;
+
+  /// The last known numbers, not live ones: offline, or the server can't be reached.
+  final bool stale;
+}
+
 /// What the map is allowed to show about one country: the *public* aggregate,
 /// already filtered by the server (Phase 5: Cloud Function → mapStats/{code}).
 /// The app never filters or hides anything itself; it shows what it receives.
@@ -14,6 +25,25 @@ class CountryStats {
     this.cities,
     this.otherCities = 0,
   }) : assert(teachers != null || fewerThan3);
+
+  /// A mapStats/{code} document. Null when there is nothing in it to show.
+  static CountryStats? fromPublic(String code, Map<String, dynamic> data) {
+    int? number(Object? v) => v is num ? v.toInt() : null;
+    final teachers = number(data['teachers']);
+    final fewerThan3 = teachers == null && data['teachersLabel'] == 'fewer_than_3';
+    if (!fewerThan3 && (teachers == null || teachers < 1)) return null;
+    final cities = data['cities'];
+    return CountryStats(
+      code: code,
+      teachers: teachers,
+      fewerThan3: fewerThan3,
+      online: number(data['online']),
+      cities: cities is Map
+          ? {for (final e in cities.entries) '${e.key}': ?number(e.value)}
+          : null,
+      otherCities: number(data['otherCities']) ?? 0,
+    );
+  }
 
   final String code;
 

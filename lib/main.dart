@@ -24,6 +24,7 @@ import 'screens/splash_screen.dart';
 import 'screens/upload_document_screen.dart';
 import 'screens/user_profile_screen.dart';
 import 'screens/world_map_screen.dart';
+import 'services/emulators.dart';
 import 'widgets/main_shell.dart';
 
 final _router = GoRouter(
@@ -131,9 +132,14 @@ final _router = GoRouter(
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  if (useEmulators) {
+    // local emulators, debug builds only (docs/world-map.md)
+    await startWithEmulators(DefaultFirebaseOptions.currentPlatform);
+  } else {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  }
   await GoogleSignIn.instance.initialize(
     clientId: '30164116362-7dru1hifp7gqkeoisecca55jnefersip.apps.googleusercontent.com',
   );

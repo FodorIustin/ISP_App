@@ -1,12 +1,11 @@
 import '../models/map_stats.dart';
 
-/// Where the map gets its numbers from. The UI only knows this interface, so
-/// swapping sample data for Firestore (Phase 6) is a one-line change in
-/// lib/providers/world_map_providers.dart.
+/// Where the map gets its numbers from (mapStatsRepositoryProvider): Firestore in
+/// the app, sample data in tests and in the benchmark.
 abstract interface class MapStatsRepository {
-  /// ISO code → public stats, for every country that has at least one teacher.
-  /// Emits again whenever anything changes.
-  Stream<Map<String, CountryStats>> watchStats();
+  /// The public stats of every country that has at least one teacher. Emits again
+  /// whenever anything changes, and when the connection is lost or back.
+  Stream<MapStats> watchStats();
 }
 
 /// Hardcoded numbers for building and testing the map without Firebase.
@@ -126,5 +125,5 @@ class SampleMapStatsRepository implements MapStatsRepository {
   ];
 
   @override
-  Stream<Map<String, CountryStats>> watchStats() => Stream.value(sample);
+  Stream<MapStats> watchStats() => Stream.value(MapStats(sample));
 }

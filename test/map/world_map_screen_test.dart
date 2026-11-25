@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/map_camera.dart';
+import 'package:my_app/services/map_stats_repository.dart';
 
 import 'map_test_helpers.dart';
 
@@ -14,7 +15,10 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(400, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(ProviderScope(
-      overrides: [mapGeometryProvider.overrideWith((ref) async => g)],
+      overrides: [
+        mapGeometryProvider.overrideWith((ref) async => g),
+        mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
+      ],
       child: const MaterialApp(home: WorldMapScreen()),
     ));
     await tester.pumpAndSettle();
@@ -72,7 +76,10 @@ void main() {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(ProviderScope(
-        overrides: [mapGeometryProvider.overrideWith((ref) async => g)],
+        overrides: [
+        mapGeometryProvider.overrideWith((ref) async => g),
+        mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
+      ],
         child: const MaterialApp(home: WorldMapScreen()),
       ));
       await tester.pumpAndSettle();

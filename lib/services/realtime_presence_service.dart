@@ -5,8 +5,19 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
 
-/// The project's Realtime Database (us-central1).
-const realtimeDatabaseUrl = 'https://ispapp-9f09d-default-rtdb.firebaseio.com';
+import 'emulators.dart';
+
+/// The project's Realtime Database (us-central1), or the emulator's in debug.
+const realtimeDatabaseUrl =
+    useEmulators ? emulatorDatabaseUrl : 'https://ispapp-9f09d-default-rtdb.firebaseio.com';
+
+FirebaseDatabase realtimeDatabase() =>
+    FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: realtimeDatabaseUrl);
+
+/// Whether this device is connected to the server. Notices a lost connection within
+/// seconds, which Firestore does not.
+Stream<bool> serverConnection() =>
+    realtimeDatabase().ref('.info/connected').onValue.map((e) => e.snapshot.value == true);
 
 /// "Online now" for the world map, following Firebase's "Build presence in Cloud
 /// Firestore" pattern: the Realtime Database knows when a device's connection
@@ -22,13 +33,13 @@ const realtimeDatabaseUrl = 'https://ispapp-9f09d-default-rtdb.firebaseio.com';
 class RealtimePresenceService {
   RealtimePresenceService({FirebaseAuth? auth, FirebaseDatabase? database})
       : _auth = auth ?? FirebaseAuth.instance,
-        _db = database ??
-            FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: realtimeDatabaseUrl);
+        _db = database ?? realtimeDatabase();
 
   final FirebaseAuth _auth;
   final FirebaseDatabase _db;
   StreamSubscription<User?>? _authSub;
   StreamSubscription<DatabaseEvent>? _connectedSub;
+  StreamSubscription<DatabaseEvent>? _keepOpenSub;
   String? _uid;
 
   /// Starts following sign-in / sign-out. Safe to call more than once.
@@ -43,6 +54,9 @@ class RealtimePresenceService {
     if (user == null) return;
 
     final status = _db.ref('status/${user.uid}');
+    // Android closes a connection with nothing to listen to after a minute, which
+    // would make the user look offline ('.info' does not count as listening)
+    _keepOpenSub = status.onValue.listen((_) {}, onError: (Object e) => debugPrint('presence: $e'));
     // true each time this device (re)connects to the database
     _connectedSub = _db.ref('.info/connected').onValue.listen((event) async {
       if (event.snapshot.value != true) return;
@@ -73,6 +87,8 @@ class RealtimePresenceService {
   Future<void> _leave() async {
     await _connectedSub?.cancel();
     _connectedSub = null;
+    await _keepOpenSub?.cancel();
+    _keepOpenSub = null;
     if (_uid != null) {
       await _db.goOffline();
       await _db.goOnline();

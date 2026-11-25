@@ -11,7 +11,7 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 3 | Performance pass on a physical iPhone | **pending on device** (benchmark ready, see below) |
 | 4 | City in registration and profile | done (backfill script not run yet) |
 | 5 | Realtime presence + aggregation (Firebase) | built and tested in the emulators; **not deployed** |
-| 6 | Wire the map to Firebase | not started |
+| 6 | Wire the map to Firebase | done, tested on the emulators |
 | 7 | Wrap-up | not started |
 
 ## Map assets (Phase 1)
@@ -140,6 +140,35 @@ real project. They cover: city threshold folding, sensitive countries (through t
 `config/mapPrivacy` trigger), one user on two devices (through the real RTDB trigger),
 out-of-order events, the nightly reconcile fixing a broken counter, and both sets of
 security rules.
+
+### Live numbers in the app (Phase 6)
+
+`FirestoreMapStatsRepository` streams `mapStats` (swapped in by
+`mapStatsRepositoryProvider`; tests and the benchmark use the sample repository). When
+the connection is lost the last numbers stay, with a quiet note. The Realtime Database
+connection is the signal, because Firestore can keep calling its data live after the
+connection is gone; Firestore errors keep the last numbers too and retry after 5 s.
+
+### Trying it on two Simulators with the emulators
+
+`lib/services/emulators.dart`, debug builds only (`kDebugMode` is a compile-time
+constant: a release build with the switch passed was checked to contain none of it).
+Project `demo-ispapp`, which only exists in the emulators; iOS only.
+
+```bash
+scripts/map-emulators.sh                      # terminal 1, leave running
+scripts/seed-map-emulators.sh                 # terminal 2, once per emulator start
+open -a Simulator
+xcrun simctl boot "iPhone 17"; xcrun simctl boot "iPhone 17 Pro"
+# terminal 2, account A
+flutter run -d "iPhone 17" --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_USER=ana
+# terminal 3, account B, only once A is running
+flutter run -d "iPhone 17 Pro" --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_USER=ben
+```
+
+`EMULATOR_USER` signs in as a seeded user. The seed refuses to run unless every
+`*_EMULATOR_HOST` is set to an address on this computer (the `.sh` sets them).
+Scheduled functions don't run in the emulators; the seed calls the same code once.
 
 ### Deploying (not done yet)
 

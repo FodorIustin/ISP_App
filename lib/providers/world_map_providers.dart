@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
+import '../services/firestore_map_stats_repository.dart';
 import '../services/map_asset_loader.dart';
 import '../services/map_stats_repository.dart';
 
@@ -12,13 +13,14 @@ final mapGeometryProvider = FutureProvider<MapGeometry>(
   (ref) => loadMapGeometry(rootBundle),
 );
 
-/// Where the numbers come from. Phase 6 swaps this one line for Firestore.
+/// Where the numbers come from. Tests and the benchmark override it with
+/// SampleMapStatsRepository.
 final mapStatsRepositoryProvider = Provider<MapStatsRepository>(
-  (ref) => const SampleMapStatsRepository(),
+  (ref) => FirestoreMapStatsRepository(),
 );
 
-/// ISO code → public stats, live.
-final mapStatsProvider = StreamProvider.autoDispose<Map<String, CountryStats>>(
+/// Public stats of every country with teachers, live.
+final mapStatsProvider = StreamProvider.autoDispose<MapStats>(
   (ref) => ref.watch(mapStatsRepositoryProvider).watchStats(),
 );
 
