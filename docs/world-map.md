@@ -12,7 +12,32 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 4 | City in registration and profile | done (backfill script not run yet) |
 | 5 | Realtime presence + aggregation (Firebase) | built and tested in the emulators; **not deployed** |
 | 6 | Wire the map to Firebase | done, tested on the emulators |
-| 7 | Wrap-up | not started |
+| 7 | Wrap-up | done |
+
+## Before release
+
+Not verified yet; each must be done before real users get the map:
+
+- [ ] **Speed on a real iPhone (Phase 3).** Never measured on a device. Steps and
+      targets: "Performance check on the iPhone" at the end of this file.
+- [ ] **Presence on Android.** The app's presence listener is meant to stop Android
+      closing an idle Realtime Database connection after about a minute (which would
+      show the user as offline). Untested: everything so far ran on iOS Simulators.
+      Check on an Android phone: sign in, leave the app open and untouched for 5
+      minutes while a second device watches the map; "online now" must not drop.
+      Then close the app: it must drop. The emulator switch is iOS only, so this needs
+      the deployed functions (or Android support in `lib/services/emulators.dart`).
+
+## Open questions (for ISP / the project owner)
+
+1. The sensitive-country list (`config/mapPrivacy.sensitiveCountries`). Until it is
+   written, no country is treated as sensitive.
+2. The rule for grey (disputed) areas, and the exception that keeps Taiwan and Kosovo
+   as normal countries (`ALWAYS_COUNTRY` in the build script).
+3. When to remove the old Live tab and its 60-second polling.
+4. Counting only approved users once approval exists (`countsAsTeacher` in
+   `functions/map/logic.js`, and who may read `mapStats` in `firestore.rules`).
+5. Localised country and city names (English today; `lib/services/country_names.dart`).
 
 ## Map assets (Phase 1)
 
@@ -37,7 +62,9 @@ cd .. && node build_map_data.js   # prints sizes, grey areas, removed cities, mi
 cd ../.. && flutter test test/map # checks the assets still match the app
 ```
 
-`scripts/map/source/` and `scripts/map/node_modules/` are gitignored.
+The build also writes `functions/map/places.json` (the list of valid countries and
+cities the server checks against), so a rebuild needs the functions redeployed too, with
+the new app build. `scripts/map/source/` and `scripts/map/node_modules/` are gitignored.
 
 ## City on the user (Phase 4)
 
@@ -137,7 +164,7 @@ scripts/test-map-emulators.sh      # end to end in the Emulator Suite (needs Jav
 
 The emulator tests use the offline-only project `demo-ispapp`, so they cannot touch the
 real project. They cover: city threshold folding, sensitive countries (through the real
-`config/mapPrivacy` trigger), one user on two devices (through the real RTDB trigger),
+`config/mapPrivacy` trigger), a country just marked sensitive while someone comes online, one user on two devices (through the real RTDB trigger),
 out-of-order events, the nightly reconcile fixing a broken counter, and both sets of
 security rules.
 
@@ -200,9 +227,6 @@ Inside the free tier. Writes are the closest: the old 60-second polling also wri
 goes away with the old map. If needed: recount every 3 hours instead of every hour
 (−5,200 reads), or stop the old polling. Cloud Scheduler: 2 jobs (3 free per billing
 account). Realtime Database: a few KB, negligible.
-
-<!-- Phase 7 completes: data model, privacy rules and where they are enforced,
-     presence design, open questions. -->
 
 ## Performance check on the iPhone (Phase 3, pending on device)
 
