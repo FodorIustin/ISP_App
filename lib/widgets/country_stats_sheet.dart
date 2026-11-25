@@ -4,9 +4,9 @@ import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
 import 'world_map_palette.dart';
 
-const _ink = Color(0xFF0F1923);
-const _muted = Color(0xFF6B7682);
-const _surface = Color(0xFFF5F7FA);
+const _ink = WorldMapPalette.sheetText;
+const _muted = WorldMapPalette.sheetMuted;
+const _surface = WorldMapPalette.sheetSurface;
 
 /// The draggable sheet that slides up when a country is selected. It sits in a
 /// Stack above the map, so the visible part of the map stays interactive.
@@ -19,6 +19,7 @@ class CountryStatsSheet extends StatelessWidget {
     super.key,
     required this.countryName,
     required this.stats,
+    required this.noStatsText,
     required this.cities,
     required this.selectedCityId,
     required this.onCityTap,
@@ -28,8 +29,10 @@ class CountryStatsSheet extends StatelessWidget {
 
   final String countryName;
 
-  /// Null when the country has no teachers.
+  /// Null when there is nothing to show; [noStatsText] then says why (no teachers, or
+  /// the numbers are not loaded: not the same thing).
   final CountryStats? stats;
+  final String noStatsText;
 
   /// This country's cities (from the map asset), to look up names.
   final List<MapCity> cities;
@@ -54,9 +57,9 @@ class CountryStatsSheet extends StatelessWidget {
         snap: true,
         snapSizes: [initialSize],
         builder: (context, scroll) => Material(
-          color: Colors.white,
+          color: WorldMapPalette.sheet,
           elevation: 12,
-          shadowColor: Colors.black26,
+          shadowColor: WorldMapPalette.sheetShadow,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           clipBehavior: Clip.antiAlias,
           child: ListView(
@@ -70,7 +73,7 @@ class CountryStatsSheet extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE0DDD6),
+                    color: WorldMapPalette.sheetHandle,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -104,10 +107,10 @@ class CountryStatsSheet extends StatelessWidget {
   Widget _content() {
     final s = stats;
     if (s == null) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('No ISP teachers here yet.',
-            style: TextStyle(fontSize: 14, color: _muted)),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(noStatsText,
+            style: const TextStyle(fontSize: 14, color: _muted)),
       );
     }
 
@@ -233,7 +236,7 @@ class _CityRow extends StatelessWidget {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       selected: selected,
-      selectedTileColor: const Color(0xFFFFF4E8),
+      selectedTileColor: WorldMapPalette.sheetSelected,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       leading: Icon(
         onTap == null ? Icons.more_horiz : Icons.place,

@@ -49,3 +49,4 @@ flutter:
     - assets/map/world.json
     - assets/map/detail.json
     - assets/map/cities.json
+    - assets/map/regions/

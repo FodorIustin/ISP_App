@@ -37,13 +37,16 @@ class _RawShape {
 }
 
 class _RawCountry {
-  _RawCountry(this.code, this.name, this.names, this.bbox, this.focus, this.label, this.shape);
+  _RawCountry(this.code, this.name, this.names, this.bbox, this.focus, this.label, this.shade,
+      this.regions, this.shape);
   final String code;
   final String name;
   final Map<String, String> names;
   final List<double> bbox;
   final List<double> focus;
   final List<double> label;
+  final int shade;
+  final int regions;
   final _RawShape shape;
 }
 
@@ -100,6 +103,8 @@ _Raw _decode(String worldSrc, String detailSrc, String citiesSrc) {
       _doubles(w['bbox']),
       _doubles(w['focus']),
       _doubles(w['label']),
+      w['shade'] as int? ?? 1,
+      w['regions'] as int? ?? 0,
       _RawShape(_rings(w['p'] as List, wq), _rings(d['p'] as List, dq)),
     ));
   }
@@ -160,6 +165,8 @@ MapGeometry _build(_Raw raw) {
       label: Offset(c.label[0], c.label[1]),
       world: _path(c.shape.world),
       detail: _path(c.shape.detail),
+      shade: c.shade,
+      regionCount: c.regions,
     );
   }
   final disputed = [

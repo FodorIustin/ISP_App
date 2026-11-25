@@ -1,12 +1,32 @@
 /// All countries with teachers, and whether the numbers are live.
 class MapStats {
-  const MapStats(this.countries, {this.stale = false});
+  const MapStats(
+    this.countries, {
+    this.status = MapStatsStatus.live,
+    this.loaded = true,
+  });
 
   /// ISO code → public stats.
   final Map<String, CountryStats> countries;
 
-  /// The last known numbers, not live ones: offline, or the server can't be reached.
-  final bool stale;
+  final MapStatsStatus status;
+
+  /// False until the numbers were loaded once: a country missing from [countries]
+  /// then means "unknown", not "no teachers".
+  final bool loaded;
+}
+
+enum MapStatsStatus {
+  live,
+
+  /// Not live yet (opening, reconnecting): too early to say anything is wrong.
+  connecting,
+
+  /// This phone has no connection.
+  offline,
+
+  /// Connected, but the numbers can't be loaded (refused, or the server is down).
+  unavailable,
 }
 
 /// What the map is allowed to show about one country: the *public* aggregate,

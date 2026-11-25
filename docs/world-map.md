@@ -13,6 +13,7 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 5 | Realtime presence + aggregation (Firebase) | built and tested in the emulators; **not deployed** |
 | 6 | Wire the map to Firebase | done, tested on the emulators |
 | 7 | Wrap-up | done |
+| 8 | Redesign: night/day blues, regions, country pins, names, touch | done (for review) |
 
 ## Before release
 
@@ -41,7 +42,7 @@ Not verified yet; each must be done before real users get the map:
 
 ## Map assets (Phase 1)
 
-`assets/map/world.json`, `detail.json`, `cities.json` are generated once, offline, by
+`assets/map/world.json`, `detail.json`, `cities.json` and `regions/XX.json` are generated once, offline, by
 `scripts/map/build_map_data.js` from Natural Earth (public domain): Admin 0 countries
 and breakaway/disputed areas at 1:50m, populated places at 1:10m. Never edit them by
 hand.
@@ -54,7 +55,8 @@ npm install                       # mapshaper, d3-geo, d3-geo-projection (dev to
 mkdir -p source && cd source
 for f in 50m/cultural/ne_50m_admin_0_countries \
          50m/cultural/ne_50m_admin_0_breakaway_disputed_areas \
-         10m/cultural/ne_10m_populated_places; do
+         10m/cultural/ne_10m_populated_places \
+         10m/cultural/ne_10m_admin_1_states_provinces; do
   curl -sSLO "https://naciscdn.org/naturalearth/$f.zip"
   unzip -o -q "$(basename $f).zip" -d "$(basename $f)"
 done
@@ -65,6 +67,24 @@ cd ../.. && flutter test test/map # checks the assets still match the app
 The build also writes `functions/map/places.json` (the list of valid countries and
 cities the server checks against), so a rebuild needs the functions redeployed too, with
 the new app build. `scripts/map/source/` and `scripts/map/node_modules/` are gitignored.
+
+### Regions (Phase 8)
+
+Natural Earth 1:10m states/provinces, one file per country (`scripts/map/regions.mjs`
+has the format), 4,515 regions in 211 countries, 2.6 MB together (target 4 MB, tested).
+A file is loaded only when its country is selected or fills the screen. Only the borders
+*between* regions are drawn, clipped to the country, because the country outlines come
+from the coarser 1:50m data. No numbers per region, ever (privacy). Grey areas: a region
+at least half inside one is left out, and grey is drawn over regions; the build prints
+every region left out.
+
+### Look
+
+All colours are in `lib/widgets/world_map_palette.dart` (`night`, `day`). Debug builds
+have a switch in the app bar; release builds show night until one is chosen.
+
+Not added, measured only: lakes (1:50m) 77 KB, main rivers (1:50m) 79 KB, all 1:50m rivers
+150 KB; 1:10m lakes/rivers 84 / 219 KB.
 
 ## City on the user (Phase 4)
 
@@ -171,10 +191,18 @@ security rules.
 ### Live numbers in the app (Phase 6)
 
 `FirestoreMapStatsRepository` streams `mapStats` (swapped in by
-`mapStatsRepositoryProvider`; tests and the benchmark use the sample repository). When
-the connection is lost the last numbers stay, with a quiet note. The Realtime Database
-connection is the signal, because Firestore can keep calling its data live after the
-connection is gone; Firestore errors keep the last numbers too and retry after 5 s.
+`mapStatsRepositoryProvider`; tests and the benchmark use the sample repository). The
+last numbers always stay; `liveStats` adds a status:
+
+- **offline** ("You're offline") only if the phone has no connection: the numbers are not
+  live *and* a connection to the server's address fails;
+- **unavailable** ("Map numbers aren't available right now") when there is a connection
+  but the numbers are refused or the server is down (also: emulators stopped);
+- not loaded even once: the sheet says the numbers couldn't be loaded, never "none".
+
+The Realtime Database connection is used as a signal too, because Firestore can keep
+calling its data live after the connection is gone. After an error Firestore is tried
+again after 30 s, 1 min, then every 2 min.
 
 ### Trying it on two Simulators with the emulators
 

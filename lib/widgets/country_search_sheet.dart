@@ -14,7 +14,7 @@ Future<String?> showCountrySearch(BuildContext context, List<CountrySearchEntry>
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: WorldMapPalette.sheet,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -56,7 +56,7 @@ class _CountrySearchSheetState extends State<_CountrySearchSheet> {
                   hintText: 'Find a country',
                   prefixIcon: const Icon(Icons.search),
                   filled: true,
-                  fillColor: const Color(0xFFF5F7FA),
+                  fillColor: WorldMapPalette.sheetSurface,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -71,7 +71,7 @@ class _CountrySearchSheetState extends State<_CountrySearchSheet> {
                         widget.entries.isEmpty
                             ? 'No country has teachers yet.'
                             : 'No country with teachers matches “$_query”.',
-                        style: const TextStyle(color: Color(0xFF6B7682)),
+                        style: const TextStyle(color: WorldMapPalette.sheetMuted),
                         textAlign: TextAlign.center,
                       ),
                     )
@@ -84,14 +84,14 @@ class _CountrySearchSheetState extends State<_CountrySearchSheet> {
                             width: 14,
                             height: 14,
                             decoration: BoxDecoration(
-                              color: WorldMapPalette.light.fillFor(e.stats.bucket),
+                              color: WorldMapPalette.day.fillFor(e.stats.bucket),
                               borderRadius: BorderRadius.circular(3),
                             ),
                           ),
                           title: Text(e.name),
                           trailing: Text(
                             e.stats.fewerThan3 ? 'Fewer than 3' : '${e.stats.teachers}',
-                            style: const TextStyle(color: Color(0xFF6B7682)),
+                            style: const TextStyle(color: WorldMapPalette.sheetMuted),
                           ),
                           onTap: () => Navigator.of(context).pop(e.code),
                         );

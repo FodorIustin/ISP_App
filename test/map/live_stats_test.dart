@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+// comes with flutter_test
+// ignore: depend_on_referenced_packages
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,38 +49,127 @@ void main() {
     });
   });
 
-  test('an error keeps the last numbers, marks them stale, and reconnects', () async {
-    var connections = 0;
-    final got = <MapStats>[];
-    final sub = resilientStats(
-      () => ++connections == 1
-          ? Stream.multi((c) => c
-              ..add(MapStats({'RO': ro(5, 1)}))
-              ..addError('unavailable'))
-          : Stream.value(MapStats({'RO': ro(5, 2)})),
-      retryAfter: Duration.zero,
-    ).listen(got.add);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect([for (final s in got) (s.stale, s.countries['RO']!.online)],
-        [(false, 1), (true, 1), (false, 2)]);
-    await sub.cancel();
-  });
+  group('status', () {
+    late StreamController<bool> connected;
+    late List<MapStats> got;
+    late int connects;
+    late bool internet;
+    late StreamSubscription<MapStats> sub;
+    late List<StreamController<MapStatsSnapshot>> sources;
 
-  test('a lost connection marks the numbers stale, even if Firestore says live', () async {
-    final stats = StreamController<MapStats>();
-    final connected = StreamController<bool>();
-    final got = <bool>[];
-    final sub = staleWhenDisconnected(stats.stream, connected.stream)
-        .listen((s) => got.add(s.stale));
-    Future<void> tick() => Future<void>.delayed(Duration.zero);
-    stats.add(MapStats({'RO': ro(5, 1)}));
-    await tick();
-    for (final c in [true, false, true]) {
-      connected.add(c);
-      await tick();
+    void start(FakeAsync async) {
+      connected = StreamController<bool>();
+      got = [];
+      connects = 0;
+      internet = true;
+      sources = [];
+      sub = liveStats(
+        connect: () {
+          connects++;
+          sources.add(StreamController<MapStatsSnapshot>());
+          return sources.last.stream;
+        },
+        connected: connected.stream,
+        hasConnection: () async => internet,
+      ).listen(got.add);
+      async.flushMicrotasks();
     }
-    expect(got, [false, true, false]);
-    await sub.cancel();
+
+    void stop(FakeAsync async) {
+      unawaited(sub.cancel());
+      async.flushMicrotasks();
+      expect(async.pendingTimers, isEmpty, reason: 'nothing keeps running');
+    }
+
+    void numbers(FakeAsync async, {bool cache = false, int online = 1}) {
+      sources.last.add((countries: {'RO': ro(5, online)}, fromCache: cache));
+      async.flushMicrotasks();
+    }
+
+    void refuse(FakeAsync async) {
+      sources.last.addError('permission-denied');
+      async.flushMicrotasks();
+    }
+
+    test('refused: unavailable (not offline), and not "loaded"', () => fakeAsync((async) {
+          start(async);
+          refuse(async);
+          expect(got.last.status, MapStatsStatus.connecting);
+          async.elapse(const Duration(seconds: 3));
+          expect((got.last.status, got.last.loaded), (MapStatsStatus.unavailable, false));
+          stop(async);
+        }));
+
+    test('retries after 30 s, 1 min, 2 min, 2 min; from 30 s again after a success',
+        () => fakeAsync((async) {
+              start(async);
+              for (final wait in [30, 60, 120, 120]) {
+                final before = connects;
+                refuse(async);
+                async.elapse(Duration(seconds: wait - 1));
+                expect(connects, before, reason: 'waits $wait s');
+                async.elapse(const Duration(seconds: 1));
+                expect(connects, before + 1);
+              }
+              // cached numbers are not a success
+              numbers(async, cache: true);
+              final before = connects;
+              refuse(async);
+              async.elapse(const Duration(seconds: 119));
+              expect(connects, before);
+              async.elapse(const Duration(seconds: 1));
+              expect(connects, before + 1);
+
+              numbers(async);
+              expect(got.last.status, MapStatsStatus.live);
+              refuse(async);
+              async.elapse(const Duration(seconds: 30));
+              expect(connects, before + 2);
+              stop(async);
+            }));
+
+    test('connection lost without internet: offline, last numbers kept, then live',
+        () => fakeAsync((async) {
+              start(async);
+              numbers(async);
+              expect(got.last.status, MapStatsStatus.live);
+              internet = false;
+              connected.add(false);
+              async.flushMicrotasks();
+              expect(got.last.status, MapStatsStatus.connecting);
+              async.elapse(const Duration(seconds: 3));
+              expect(got.last.status, MapStatsStatus.offline);
+              expect((got.last.loaded, got.last.countries['RO']!.online), (true, 1));
+              internet = true; // the phone is back, the server not yet
+              async.elapse(const Duration(seconds: 31));
+              expect(got.last.status, MapStatsStatus.unavailable);
+              connected.add(true);
+              async.flushMicrotasks();
+              expect(got.last.status, MapStatsStatus.live);
+              stop(async);
+            }));
+
+    test('opening: cached numbers, then live ones, without any note', () => fakeAsync((async) {
+          start(async);
+          connected.add(false);
+          numbers(async, cache: true);
+          connected.add(true);
+          numbers(async, online: 2);
+          async.elapse(const Duration(minutes: 5));
+          expect(got.map((s) => s.status).toSet(),
+              {MapStatsStatus.connecting, MapStatsStatus.live});
+          expect(connects, 1);
+          stop(async);
+        }));
+
+    test('offline from the start: says so even with no answer at all', () => fakeAsync((async) {
+          start(async);
+          internet = false;
+          connected.add(false);
+          async.elapse(const Duration(seconds: 3));
+          expect((got.last.status, got.last.loaded), (MapStatsStatus.offline, false));
+          stop(async);
+        }));
   });
 
   group('screen', () {
@@ -92,6 +184,7 @@ void main() {
         overrides: [
           mapGeometryProvider.overrideWith((ref) async => g),
           mapStatsRepositoryProvider.overrideWithValue(fake),
+          testRegionsOverride,
         ],
         child: const MaterialApp(home: WorldMapScreen()),
       ));
@@ -126,20 +219,50 @@ void main() {
       expect(find.text('No teachers on the map yet.'), findsNothing);
     });
 
+    Future<void> selectFrance(WidgetTester tester) async {
+      ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)))
+          .read(mapSelectionProvider.notifier)
+          .selectCountry('FR');
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('offline: last numbers and a note; gone when back', (tester) async {
       await pump(tester, MapStats({'RO': ro(4, 1)}));
       expect(find.textContaining('offline'), findsNothing);
-      await send(tester, MapStats({'RO': ro(4, 1)}, stale: true));
-      expect(find.textContaining('offline'), findsNothing); // not at once
-      await tester.pump(const Duration(seconds: 3));
+      await send(tester, MapStats({'RO': ro(4, 1)}, status: MapStatsStatus.connecting));
+      expect(find.textContaining('offline'), findsNothing);
+      await send(tester, MapStats({'RO': ro(4, 1)}, status: MapStatsStatus.offline));
       expect(find.textContaining('Showing the last numbers'), findsOneWidget);
       expect(tester.widget<WorldMapView>(find.byType(WorldMapView)).stats['RO']!.teachers, 4);
       await send(tester, MapStats({'RO': ro(4, 1)}));
       expect(find.textContaining('offline'), findsNothing);
     });
 
-    testWidgets('offline with nothing cached does not claim there are no teachers', (tester) async {
-      await pump(tester, const MapStats({}, stale: true));
+    testWidgets('refused: not "offline", and no claim that there are no teachers', (tester) async {
+      await pump(tester,
+          const MapStats({}, status: MapStatsStatus.unavailable, loaded: false));
+      expect(find.text("Map numbers aren't available right now."), findsOneWidget);
+      expect(find.textContaining('offline'), findsNothing);
+      await selectFrance(tester);
+      expect(find.text("The numbers couldn't be loaded."), findsOneWidget);
+      expect(find.textContaining('No ISP teachers'), findsNothing);
+    });
+
+    testWidgets('unavailable with the last numbers: a country without any is still "none"',
+        (tester) async {
+      await pump(tester, MapStats({'RO': ro(4, 1)}, status: MapStatsStatus.unavailable));
+      await selectFrance(tester);
+      expect(find.text('No ISP teachers here yet.'), findsOneWidget);
+    });
+
+    testWidgets('still opening: the sheet says it is loading', (tester) async {
+      await pump(tester, const MapStats({}, status: MapStatsStatus.connecting, loaded: false));
+      await selectFrance(tester);
+      expect(find.text('Loading the numbers…'), findsOneWidget);
+    });
+
+    testWidgets('offline with nothing cached', (tester) async {
+      await pump(tester, const MapStats({}, status: MapStatsStatus.offline, loaded: false));
       expect(find.textContaining('will appear when'), findsOneWidget);
       expect(find.textContaining('No teachers'), findsNothing);
     });

@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../models/map_geometry.dart';
+import '../models/map_regions.dart';
 import '../models/map_stats.dart';
 import '../providers/world_map_providers.dart';
 import '../services/map_camera.dart';
 import '../services/map_hit_test.dart';
+import 'world_map_overlay.dart';
 import 'world_map_painter.dart';
 import 'world_map_palette.dart';
 
@@ -14,7 +18,9 @@ import 'world_map_palette.dart';
 ///
 /// - InteractiveViewer does pan and pinch-zoom; its TransformationController
 ///   holds the camera (see MapCamera).
-/// - Taps are turned into map coordinates and hit-tested (ocean / grey → null).
+/// - Taps are tested against the pins, then against the land (ocean / grey → null).
+///   On a country whose regions are shown, a tap also shows the region's name.
+/// - Double tap zooms in; a swipe keeps gliding; what is under the finger lights up.
 /// - When [selection] changes, the camera "flies" there (400 ms, ease-in-out),
 ///   leaving [bottomInset] pixels free at the bottom for the sheet.
 class WorldMapView extends StatefulWidget {
@@ -25,7 +31,9 @@ class WorldMapView extends StatefulWidget {
     required this.selection,
     required this.bottomInset,
     required this.onTapCountry,
-    this.palette = WorldMapPalette.light,
+    required this.onFocus,
+    this.regions = const {},
+    this.palette = WorldMapPalette.night,
   });
 
   final MapGeometry geometry;
@@ -37,6 +45,12 @@ class WorldMapView extends StatefulWidget {
 
   /// Called with the tapped country's code, or null for ocean / disputed areas.
   final ValueChanged<String?> onTapCountry;
+
+  /// Called when another country fills the screen (or none), once the map is still.
+  final ValueChanged<String?> onFocus;
+
+  /// Regions loaded for the countries being looked at.
+  final Map<String, MapRegions> regions;
   final WorldMapPalette palette;
 
   @override
@@ -69,9 +83,24 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
 
   // derived from stats, recomputed only when stats change
   Map<String, CountryStats>? _statsSeen;
-  Map<String, Color> _fills = const {};
-  /// Countries with someone online, and where their Gold dot goes.
-  List<(String, Offset)> _online = const [];
+  Map<String, int> _buckets = const {};
+  MapOverlay? _overlay;
+  List<MapCity> _cities = const [];
+  String? _citiesOf;
+
+  // touch
+  Timer? _pressTimer;
+  Timer? _focusTimer;
+  Timer? _regionTimer;
+  Offset? _downAt;
+  int _pointers = 0;
+  Offset? _doubleTapAt;
+
+  /// Lit up: a country or region under the finger, or the region just tapped.
+  Path? _lit;
+  Path? _litClip;
+  MapRegion? _tappedRegion;
+  String? _focus;
 
   MapGeometry get _g => widget.geometry;
 
@@ -84,6 +113,10 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    _pressTimer?.cancel();
+    _focusTimer?.cancel();
+    _regionTimer?.cancel();
+    _overlay?.dispose();
     _fly.dispose();
     _camera?.dispose();
     super.dispose();
@@ -116,6 +149,22 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
       return;
     }
     _updateDetail(MapCamera.scaleOf(camera.value), rebuild: true);
+    _focusTimer?.cancel();
+    _focusTimer = Timer(const Duration(milliseconds: 150), _updateFocus);
+  }
+
+  /// The country that fills most of the screen's width or height, if any: its regions
+  /// are shown without selecting it.
+  void _updateFocus() {
+    if (!mounted || _camera == null) return;
+    final m = _camera!.value;
+    final code = hitTestCountry(_g, MapCamera.toMap(m, _visibleArea.center));
+    final size = code == null ? Size.zero : _g.countries[code]!.focus.size * MapCamera.scaleOf(m);
+    final fills = size.width >= _viewport.width * 0.6 || size.height >= _viewport.height * 0.6;
+    final focus = fills ? code : null;
+    if (focus == _focus) return;
+    _focus = focus;
+    widget.onFocus(focus);
   }
 
   /// Rounds the zoom to steps of 2^(1/4) (~19%) so the map repaints only when
@@ -149,6 +198,7 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
   @override
   void didUpdateWidget(WorldMapView old) {
     super.didUpdateWidget(old);
+    if (widget.palette != old.palette) _dropOverlay();
     final sel = widget.selection;
     if (sel.request == old.selection.request || _camera == null) return;
 
@@ -180,38 +230,138 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
 
   void _onTapUp(TapUpDetails d) {
     final m = _camera!.value;
-    final s = MapCamera.scaleOf(m);
-    final t = m.getTranslation();
-    final mapPoint = Offset((d.localPosition.dx - t.x) / s, (d.localPosition.dy - t.y) / s);
-    widget.onTapCountry(hitTestCountry(_g, mapPoint));
+    final pin = _overlay!.pinAt(m, d.localPosition, widget.selection.country);
+    if (pin != null) {
+      _select(pin.code);
+      return;
+    }
+    final point = MapCamera.toMap(m, d.localPosition);
+    final code = hitTestCountry(_g, point);
+    final region = code == null ? null : widget.regions[code]?.at(point);
+    if (region != null && region.name.isNotEmpty) _showRegion(code!, region);
+    if (code != null && code == widget.selection.country && region != null) return;
+    _select(code);
+  }
+
+  void _select(String? code) {
+    if (code != null) HapticFeedback.lightImpact();
+    widget.onTapCountry(code);
+  }
+
+  void _showRegion(String code, MapRegion region) {
+    _pressTimer?.cancel();
+    _regionTimer?.cancel();
+    setState(() {
+      _tappedRegion = region;
+      _lit = region.path;
+      _litClip = _g.countries[code]!.detail;
+    });
+    _regionTimer = Timer(const Duration(milliseconds: 1800), () {
+      setState(() {
+        _tappedRegion = null;
+        _lit = _litClip = null;
+      });
+    });
+  }
+
+  void _onDoubleTap() {
+    final at = _doubleTapAt;
+    if (at == null) return;
+    _userMoved = true;
+    _flyTo(MapCamera.zoomAbout(_camera!.value, at, 2.5, minScale: _minScale));
+  }
+
+  // The pressed look follows the raw finger, not the tap gesture, which is only sure
+  // once a double tap is ruled out (0.3 s later).
+  void _onPointerDown(PointerDownEvent e) {
+    _pointers++;
+    if (_pointers > 1) {
+      _endPress();
+      return;
+    }
+    _downAt = e.localPosition;
+    _pressTimer?.cancel();
+    // a moment's wait, so starting a swipe doesn't flash
+    _pressTimer = Timer(const Duration(milliseconds: 70), _press);
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    final from = _downAt;
+    if (from != null && (e.localPosition - from).distance > 10) _endPress();
+  }
+
+  void _onPointerUp(PointerEvent e) {
+    _pointers = math.max(0, _pointers - 1);
+    if (_downAt == null) return;
+    if (e is PointerCancelEvent) {
+      _endPress();
+      return;
+    }
+    _press(); // a quick tap shows it too, until the tap is sure
+    _downAt = null;
+    _pressTimer = Timer(const Duration(milliseconds: 320), _endPress);
+  }
+
+  void _press() {
+    final at = _downAt;
+    if (at == null || _camera == null || _tappedRegion != null) return;
+    final point = MapCamera.toMap(_camera!.value, at);
+    final code = _overlay?.pinAt(_camera!.value, at, widget.selection.country)?.code ??
+        hitTestCountry(_g, point);
+    final shape = code == null ? null : _g.countries[code]!;
+    final region = code == null ? null : widget.regions[code]?.at(point);
+    setState(() {
+      _lit = region?.path ?? shape?.detail;
+      _litClip = region == null ? null : shape!.detail;
+    });
+  }
+
+  void _endPress() {
+    _pressTimer?.cancel();
+    _downAt = null;
+    if (!mounted || _lit == null || _tappedRegion != null) return;
+    setState(() => _lit = _litClip = null);
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
-  void _deriveFromStats() {
-    if (identical(_statsSeen, widget.stats)) return;
-    _statsChanged = _statsSeen != null;
-    _statsSeen = widget.stats;
-    _fills = {
-      for (final s in widget.stats.values) s.code: widget.palette.fillFor(s.bucket),
-    };
-    _online = [
-      for (final s in widget.stats.values)
-        if ((s.online ?? 0) > 0 && _g.countries[s.code] != null)
-          (s.code, _g.countries[s.code]!.label),
-    ];
+  void _dropOverlay() {
+    _overlay?.dispose();
+    _overlay = null;
   }
 
-  List<MapCity> _pins() {
+  void _deriveFromStats(BuildContext context) {
+    if (!identical(_statsSeen, widget.stats)) {
+      _statsChanged = _statsSeen != null;
+      _statsSeen = widget.stats;
+      _buckets = {for (final s in widget.stats.values) s.code: s.bucket};
+      _dropOverlay();
+      _citiesOf = null;
+    }
+    if (_overlay == null) {
+      final locale = Localizations.localeOf(context);
+      _overlay = MapOverlay(
+        geometry: _g,
+        pins: CountryPin.of(widget.stats, _g),
+        palette: widget.palette,
+        countryName: (code) => _g.names.countryName(code, locale),
+      );
+    }
     final code = widget.selection.country;
-    final cities = code == null ? null : widget.stats[code]?.cities;
-    if (code == null || cities == null) return const [];
-    return [for (final id in cities.keys) ?_g.city(code, id)];
+    if (code == null) {
+      _cities = const [];
+      _citiesOf = null;
+    } else if (code != _citiesOf) {
+      _citiesOf = code;
+      _cities = [
+        for (final id in (widget.stats[code]?.cities ?? const {}).keys) ?_g.city(code, id),
+      ];
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    _deriveFromStats();
+    _deriveFromStats(context);
     return LayoutBuilder(builder: (context, constraints) {
       _viewport = constraints.biggest;
       if (_camera == null) {
@@ -230,56 +380,74 @@ class _WorldMapViewState extends State<WorldMapView> with SingleTickerProviderSt
         });
       }
       final camera = _camera!;
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: _onTapUp,
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              transformationController: camera,
-              constrained: false,
-              // panning limits are applied by MapCamera.clampPan instead
-              boundaryMargin: const EdgeInsets.all(double.infinity),
-              minScale: _minScale,
-              maxScale: MapCamera.maxScale,
-              onInteractionStart: (_) {
-                _userMoved = true;
-                _fly.stop();
-              },
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  size: _g.size,
-                  isComplex: true,
-                  painter: WorldMapPainter(
-                    geometry: _g,
-                    fills: _fills,
-                    palette: widget.palette,
-                    strokeScale: _strokeScale,
-                    useDetail: _useDetail,
-                    selected: widget.selection.country,
+      return Listener(
+        onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
+        onPointerUp: _onPointerUp,
+        onPointerCancel: _onPointerUp,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: _onTapUp,
+          onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
+          onDoubleTap: _onDoubleTap,
+          child: Stack(
+            children: [
+              InteractiveViewer(
+                transformationController: camera,
+                constrained: false,
+                // panning limits are applied by MapCamera.clampPan instead
+                boundaryMargin: const EdgeInsets.all(double.infinity),
+                minScale: _minScale,
+                maxScale: MapCamera.maxScale,
+                // a longer glide than the default (closer to 1 = less friction)
+                interactionEndFrictionCoefficient: 0.002,
+                onInteractionStart: (_) {
+                  _userMoved = true;
+                  _fly.stop();
+                },
+                child: Stack(
+                  children: [
+                    RepaintBoundary(
+                      child: CustomPaint(
+                        size: _g.size,
+                        isComplex: true,
+                        painter: WorldMapPainter(
+                          geometry: _g,
+                          buckets: _buckets,
+                          palette: widget.palette,
+                          strokeScale: _strokeScale,
+                          useDetail: _useDetail,
+                          selected: widget.selection.country,
+                          regions: widget.regions,
+                        ),
+                      ),
+                    ),
+                    CustomPaint(
+                      size: _g.size,
+                      painter: MapPressedPainter(
+                          shape: _lit, clip: _litClip, color: widget.palette.pressed),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: WorldMapOverlayPainter(
+                      camera: camera,
+                      overlay: _overlay!,
+                      // the selected country's own pin is hidden: the sheet says it
+                      selected: widget.selection.country,
+                      cities: _cities,
+                      highlightedCityId: widget.selection.cityId,
+                      regions: widget.regions,
+                      tappedRegion: _tappedRegion,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: WorldMapOverlayPainter(
-                    camera: camera,
-                    // the selected country's dot is hidden: the sheet shows the
-                    // count, and the dot would look like one of its Orange pins
-                    onlineAt: [
-                      for (final (code, at) in _online)
-                        if (code != widget.selection.country) at,
-                    ],
-                    pins: _pins(),
-                    highlightedCityId: widget.selection.cityId,
-                    palette: widget.palette,
-                  ),
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     });

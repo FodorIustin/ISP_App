@@ -44,9 +44,17 @@ class MapCountryShape {
     required this.label,
     required this.world,
     required this.detail,
+    required this.shade,
+    required this.regionCount,
   });
 
   final String code;
+
+  /// 1–7, never the same as a neighbour's: which shade of blue it is drawn in.
+  final int shade;
+
+  /// Regions in assets/map/regions/XX.json; 0 when there is no such file.
+  final int regionCount;
 
   /// Full extent (all islands and territories); used to prefilter hit-tests.
   final Rect bbox;
@@ -54,7 +62,7 @@ class MapCountryShape {
   /// Extent of the main landmass (France without French Guiana); used for fly-to.
   final Rect focus;
 
-  /// Where the "online" dot goes.
+  /// Where its pin and name go.
   final Offset label;
 
   /// Simplified outline for zoomed-out views, and the precise one for zoomed-in

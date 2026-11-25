@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mapshaper from 'mapshaper';
 import { geoMillerRaw } from 'd3-geo-projection';
+import { REGIONS, buildRegions } from './regions.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -29,6 +30,7 @@ const SOURCES = {
   countries: 'ne_50m_admin_0_countries', //  naciscdn.org/naturalearth/50m/cultural/…zip
   disputed: 'ne_50m_admin_0_breakaway_disputed_areas',
   places: 'ne_10m_populated_places', //       naciscdn.org/naturalearth/10m/cultural/…zip
+  regions: REGIONS.source, //                 naciscdn.org/naturalearth/10m/cultural/…zip
 };
 const shp = (name) => path.join(SRC, name, `${name}.shp`);
 
@@ -328,6 +330,7 @@ async function main() {
   let worldCodes = null;
   let meta = null;
   let greyForCities = null;
+  let countryPolys = null;
 
   for (const level of Object.keys(LEVELS)) {
     const { q, file } = LEVELS[level];
@@ -364,6 +367,8 @@ async function main() {
           bbox: bboxToUnits(bboxOf(rings), q),
           focus: bboxToUnits(focusBbox(polys, q), q),
           label: labelPoint(props, polys, q),
+          // 1–7, neighbours always differ: the app's shade of blue
+          shade: props.MAPCOLOR7,
         };
       }
     }
@@ -372,6 +377,7 @@ async function main() {
       .filter((g) => g.p.length > 0);
 
     if (level === 'detail') {
+      countryPolys = new Map([...countries].map(([c, e]) => [c, e.polys]));
       greyForCities = grey.map((g) => ({ name: g.name, polys: g.polys }));
       log('\nGrey (disputed) areas, drawn on top, not tappable:');
       for (const g of grey) log(`  - ${g.name}: ${g.note}`);
@@ -379,6 +385,21 @@ async function main() {
     }
     outputs[level] = { q, file, countries: countryOut, disputed: greyOut };
   }
+
+  const a3ToCode = new Map();
+  const countriesSrc = (await runMapshaper(`-i "${shp(SOURCES.countries)}" -o format=geojson`))[0];
+  for (const f of countriesSrc.features) {
+    const p = f.properties;
+    const code = p.ADM0_A3 === 'KOS' ? 'XK' : p.ISO_A2_EH;
+    if (usable(code)) a3ToCode.set(p.ADM0_A3, code);
+  }
+  const codeSet = new Set(worldCodes);
+
+  const regionCounts = await buildRegions({
+    srcDir: SRC, outDir: path.join(OUT, 'regions'), project, a3ToCode, codes: codeSet,
+    greys: greyForCities, countryPolys, log, clip: [LAT_MIN, LAT_MAX],
+  });
+  for (const [code, n] of regionCounts) meta[code].regions = n;
 
   // world.json carries the metadata; detail.json only geometry (same codes)
   for (const code of worldCodes) Object.assign(outputs.world.countries[code], meta[code]);
@@ -397,14 +418,6 @@ async function main() {
   }
 
   // cities
-  const a3ToCode = new Map();
-  const countriesSrc = (await runMapshaper(`-i "${shp(SOURCES.countries)}" -o format=geojson`))[0];
-  for (const f of countriesSrc.features) {
-    const p = f.properties;
-    const code = p.ADM0_A3 === 'KOS' ? 'XK' : p.ISO_A2_EH;
-    if (usable(code)) a3ToCode.set(p.ADM0_A3, code);
-  }
-  const codeSet = new Set(worldCodes);
   const { cities, counts, unmatched, removed, keptInGrey } = await buildCities(a3ToCode, codeSet, greyForCities);
   fs.writeFileSync(path.join(OUT, 'cities.json'), JSON.stringify({ version: 1, cities }));
 

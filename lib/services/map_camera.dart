@@ -63,6 +63,23 @@ class MapCamera {
   static Matrix4 centreOn(Offset point, double scale, Rect area) =>
       _matrix(scale, area.center.dx - point.dx * scale, area.center.dy - point.dy * scale);
 
+  /// Camera [m] zoomed by [factor], with the map point under [focal] (screen pixels)
+  /// staying where it is.
+  static Matrix4 zoomAbout(Matrix4 m, Offset focal, double factor, {required double minScale}) {
+    final scale = scaleOf(m);
+    final next = (scale * factor).clamp(minScale, maxScale).toDouble();
+    final t = m.getTranslation();
+    final k = next / scale;
+    return _matrix(next, focal.dx - (focal.dx - t.x) * k, focal.dy - (focal.dy - t.y) * k);
+  }
+
+  /// Map point at a screen position under camera [m].
+  static Offset toMap(Matrix4 m, Offset screen) {
+    final s = scaleOf(m);
+    final t = m.getTranslation();
+    return Offset((screen.dx - t.x) / s, (screen.dy - t.y) / s);
+  }
+
   /// Keeps the map from being dragged away: any map point may be brought to the
   /// middle of the screen, but no further (so the map edge can reach the centre of
   /// the screen, never leave it). Only the translation is changed.
