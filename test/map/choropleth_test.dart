@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_app/models/map_stats.dart';
 import 'package:my_app/providers/world_map_providers.dart';
+import 'package:my_app/widgets/world_map_overlay.dart';
 import 'package:my_app/widgets/world_map_painter.dart';
 import 'package:my_app/widgets/world_map_palette.dart';
 import 'package:my_app/widgets/world_map_view.dart';
@@ -93,6 +94,32 @@ void main() {
     expect(used, {0, 1, 2, 3});
     final fourth = g.countries.values.where((c) => c.shade == 3).length;
     expect(fourth, lessThan(25), reason: 'the fourth shade only where three are not enough');
+  });
+
+  testWidgets('no numbers at all (nothing published yet): the country names still show',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: WorldMapView(
+        geometry: g,
+        stats: const {},
+        selection: const MapSelection(),
+        bottomInset: 0,
+        onTapCountry: (_) {},
+        onTapCity: (_, _) {},
+        onCountriesInView: (_) {},
+      ),
+    ));
+    await tester.pump();
+    final overlay = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((c) => c.painter)
+        .whereType<WorldMapOverlayPainter>()
+        .single;
+    final names = [for (final l in overlay.lastLayout!.labels) l.text];
+    // with no numbers the map opens on Europe (its fallback view)
+    expect(names, containsAll(['France', 'Germany', 'Romania', 'NORWAY']));
+    expect(overlay.lastLayout!.bubbles, isEmpty);
+    expect(overlay.lastLayout!.cityPins, isEmpty);
   });
 
   testWidgets('every country with teachers gets #2F5596, whatever the number', (tester) async {

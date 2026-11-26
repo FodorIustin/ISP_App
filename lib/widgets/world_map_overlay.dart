@@ -442,9 +442,8 @@ class WorldMapOverlayPainter extends CustomPainter {
       for (final (pin, at) in bubbles) pin.outer(at),
       for (final (_, tip) in tips) PushPin.bounds(tip),
     ];
-    if (drop.value < 1) {
-      return MapOverlayLayout(bubbles: bubbles, cityPins: tips, pills: const [], labels: const []);
-    }
+    // country names never wait for the numbers (nor for the bubbles to drop in): they
+    // keep clear of where the bubbles will be
     // the selected country's name first, then the pills, then the other names
     final selectedName =
         overlay.countryLabels(m, selected, visible, occupied, bubbles, onlySelected: true);
