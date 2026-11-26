@@ -1,20 +1,22 @@
-// Regions (Natural Earth 1:10m states/provinces) → assets/map/regions/XX.json, one
-// file per country, loaded by the app only for the country being looked at.
+// Region borders (Natural Earth 1:10m states/provinces) → assets/map/region_lines.json:
+// one line mesh of the INTERIOR boundaries between regions of the same country (no
+// coastlines, no country borders), at two detail levels like the countries, so the app
+// draws all of them at every zoom (docs/world-map.md, "Map design spec (final)", A).
 //
-// A file stores each border once ("arcs", as in TopoJSON): a region is a list of rings,
-// a ring a list of arc numbers (~n = arc n backwards). Arc: x, y of the first point,
-// then differences, in units of 1/q map units. An arc used by two regions is an inner
-// border: only those are drawn, so regions (1:10m) never fight with the country's own
-// outline (1:50m).
+// Per country, its regions go through a TopoJSON topology, which stores each border once
+// ("arcs"); an arc used by two regions is an interior border. File:
+//   { version, q, world: { XX: [line, …] }, detail: { XX: [line, …] } }
+// A line: x, y of the first point, then differences, in units of 1/q map units.
 import fs from 'node:fs';
 import path from 'node:path';
 import mapshaper from 'mapshaper';
 
 export const REGIONS = {
   source: 'ne_10m_admin_1_states_provinces',
-  simplify: 0.01, // degrees: details smaller than this are dropped
+  // degrees: details smaller than this are dropped (world: zoomed out, detail: zoomed in)
+  simplify: { world: 0.08, detail: 0.01 },
   q: 16,
-  budgetKB: 4096,
+  budgetKB: { world: 400, detail: 1536 },
 };
 
 const inRings = (x, y, rings) => {
@@ -67,13 +69,32 @@ export function encodeArc(arc, project, q) {
   return out;
 }
 
-/** → { codes: Map(code → regions count), sizes, report lines } */
-export async function buildRegions({ srcDir, outDir, project, a3ToCode, codes, greys, countryPolys, log, clip }) {
+/** Arcs of a topology used by two or more regions: the interior borders. */
+function interiorArcs(topo) {
+  const users = new Map(); // arc → set of geometry indices
+  const geometries = Object.values(topo.objects)[0].geometries;
+  geometries.forEach((g, gi) => {
+    if (!g.arcs) return;
+    const rings = (g.type === 'Polygon' ? [g.arcs] : g.arcs).flat();
+    for (const ring of rings) {
+      for (const n of ring) {
+        const id = n < 0 ? ~n : n;
+        let s = users.get(id);
+        if (!s) users.set(id, (s = new Set()));
+        s.add(gi);
+      }
+    }
+  });
+  return [...users].filter(([, s]) => s.size >= 2).map(([id]) => topo.arcs[id]);
+}
+
+/** → Map(code → regions count); writes [outFile] */
+export async function buildRegions({ srcDir, outFile, project, a3ToCode, codes, greys, countryPolys, log, clip }) {
   const { source, simplify, q, budgetKB } = REGIONS;
   const file = path.join(srcDir, source, `${source}.shp`);
   const res = await mapshaper.applyCommands(
     `-i "${file}" -clip bbox=-180,${clip[0]},180,${clip[1]} ` +
-      `-each "cx=this.innerX, cy=this.innerY" -simplify planar interval=${simplify} keep-shapes ` +
+      `-each "cx=this.innerX, cy=this.innerY" -simplify planar interval=${simplify.detail} keep-shapes ` +
       `-o format=geojson`,
   );
   const { features } = JSON.parse(Object.values(res)[0]);
@@ -109,39 +130,35 @@ export async function buildRegions({ srcDir, outDir, project, a3ToCode, codes, g
     byCode.set(code, list);
   }
 
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
-  const sizes = new Map();
+  const lines = { world: {}, detail: {} };
   const counts = new Map();
   for (const [code, list] of [...byCode].sort()) {
-    if (list.length < 2) continue; // one region = the country itself
-    const out = await mapshaper.applyCommands(
-      '-i r.json -o out.json format=topojson no-quantization',
-      { 'r.json': { type: 'FeatureCollection', features: list } },
-    );
-    const topo = JSON.parse(Object.values(out)[0]);
-    const arcs = topo.arcs.map((a) => encodeArc(a, project, q));
-    const regions = Object.values(topo.objects)[0].geometries
-      .filter((g) => g.arcs)
-      .map((g) => {
-        const rings = (g.type === 'Polygon' ? [g.arcs] : g.arcs).flat();
-        const [x, y] = project(g.properties.cx, g.properties.cy).map((v) => Math.round(v * 10) / 10);
-        return { n: g.properties.n, l: [x, y], a: rings };
-      });
-    const json = JSON.stringify({ version: 1, q, arcs, regions });
-    fs.writeFileSync(path.join(outDir, `${code}.json`), json);
-    sizes.set(code, Buffer.byteLength(json));
-    counts.set(code, regions.length);
+    if (list.length < 2) continue; // one region = the country itself: no interior borders
+    counts.set(code, list.length);
+    for (const level of ['world', 'detail']) {
+      const extra = level === 'world' ? `-simplify planar interval=${simplify.world} keep-shapes ` : '';
+      const out = await mapshaper.applyCommands(
+        `-i r.json ${extra}-o out.json format=topojson no-quantization`,
+        { 'r.json': { type: 'FeatureCollection', features: list } },
+      );
+      const arcs = interiorArcs(JSON.parse(Object.values(out)[0]))
+        .map((a) => encodeArc(a, project, q))
+        .filter((a) => a.length >= 4);
+      if (arcs.length) lines[level][code] = arcs;
+    }
   }
+  const json = JSON.stringify({ version: 2, q, ...lines });
+  fs.writeFileSync(outFile, json);
 
-  const total = [...sizes.values()].reduce((a, b) => a + b, 0) / 1024;
-  log(`\nRegions: ${[...counts.values()].reduce((a, b) => a + b, 0)} in ${counts.size} countries, ` +
-    `${total.toFixed(0)} KB (target ≤ ${budgetKB} KB)${total > budgetKB ? '  OVER' : ''}`);
-  const line = (c) => `  ${c}  ${(sizes.get(c) / 1024).toFixed(0).padStart(4)} KB, ${counts.get(c)} regions`;
-  log(' largest files:');
-  for (const [c] of [...sizes].sort((a, b) => b[1] - a[1]).slice(0, 8)) log(line(c));
-  log(' asked for:');
-  for (const c of ['US', 'RU', 'CA', 'CN', 'RO']) log(line(c));
+  const kb = (level) => JSON.stringify(lines[level]).length / 1024;
+  log(`\nRegion borders: ${[...counts.values()].reduce((a, b) => a + b, 0)} regions in ${counts.size} countries; ` +
+    `interior lines ${(json.length / 1024).toFixed(0)} KB`);
+  for (const level of ['world', 'detail']) {
+    log(`  ${level}: ${kb(level).toFixed(0)} KB (target ≤ ${budgetKB[level]} KB)${kb(level) > budgetKB[level] ? '  OVER' : ''}`);
+  }
+  const without = [...counts.keys()].filter((c) => !lines.detail[c]);
+  if (without.length) log(`  countries with regions but no interior line: ${without.join(' ')}`);
+  log(`  RO: ${counts.get('RO')} regions, ${lines.detail.RO?.length ?? 0} interior lines`);
   log(` left out (${dropped.length}):`);
   for (const d of dropped.sort()) log(`  - ${d}`);
   log(` not matched to a map country: ${[...unmatched].map(([a, n]) => `${a} ${n}`).join(', ')}`);

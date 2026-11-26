@@ -20,14 +20,17 @@ Future<MapGeometry> loadMapGeometry(AssetBundle bundle) async {
     bundle.loadString('assets/map/detail.json', cache: false),
     bundle.loadString('assets/map/cities.json', cache: false),
     bundle.loadString('assets/map/water.json', cache: false),
+    bundle.loadString('assets/map/region_lines.json', cache: false),
   ]);
-  final raw = await Isolate.run(() => _decode(sources[0], sources[1], sources[2], sources[3]));
+  final raw = await Isolate.run(
+      () => _decode(sources[0], sources[1], sources[2], sources[3], sources[4]));
   return _build(raw);
 }
 
 /// Same as [loadMapGeometry] without the isolate (tests, small tools).
-MapGeometry decodeMapGeometry(String world, String detail, String cities, String water) =>
-    _build(_decode(world, detail, cities, water));
+MapGeometry decodeMapGeometry(
+        String world, String detail, String cities, String water, String regionLines) =>
+    _build(_decode(world, detail, cities, water, regionLines));
 
 // ── Isolate side: JSON → plain arrays ────────────────────────────────────────
 
@@ -39,7 +42,7 @@ class _RawShape {
 
 class _RawCountry {
   _RawCountry(this.code, this.name, this.names, this.bbox, this.focus, this.label,
-      this.regions, this.shade, this.shape);
+      this.regions, this.shade, this.shortName, this.labelTier, this.shape);
   final String code;
   final String name;
   final Map<String, String> names;
@@ -48,6 +51,8 @@ class _RawCountry {
   final List<double> label;
   final int regions;
   final int shade;
+  final String shortName;
+  final int labelTier;
   final _RawShape shape;
 }
 
@@ -68,7 +73,7 @@ class _RawCity {
 
 class _Raw {
   _Raw(this.width, this.height, this.countries, this.disputed, this.cities, this.lakes,
-      this.rivers);
+      this.rivers, this.regionLinesWorld, this.regionLinesDetail, this.regionLineCountries);
   final double width;
   final double height;
   final List<_RawCountry> countries;
@@ -76,6 +81,9 @@ class _Raw {
   final Map<String, List<_RawCity>> cities;
   final List<Float32List> lakes;
   final List<Float32List> rivers;
+  final Map<String, List<Float32List>> regionLinesWorld;
+  final Map<String, List<Float32List>> regionLinesDetail;
+  final Set<String> regionLineCountries;
 }
 
 List<Float32List> _rings(List<dynamic> rings, double q) => [
@@ -98,7 +106,14 @@ Float32List decodeDeltas(List<dynamic> raw, double q) {
 
 List<double> _doubles(dynamic list) => [for (final v in list as List) (v as num).toDouble()];
 
-_Raw _decode(String worldSrc, String detailSrc, String citiesSrc, String waterSrc) {
+_Raw _decode(
+    String worldSrc, String detailSrc, String citiesSrc, String waterSrc, String regionLinesSrc) {
+  final regionLines = jsonDecode(regionLinesSrc) as Map<String, dynamic>;
+  final rq = (regionLines['q'] as num).toDouble();
+  Map<String, List<Float32List>> regionLevel(String level) => {
+        for (final e in (regionLines[level] as Map<String, dynamic>).entries)
+          e.key: [for (final l in e.value as List) decodeDeltas(l as List, rq)],
+      };
   final water = jsonDecode(waterSrc) as Map<String, dynamic>;
   List<Float32List> lines(String key) => [
         for (final l in water[key] as List) decodeDeltas(l as List, (water['q'] as num).toDouble()),
@@ -126,6 +141,8 @@ _Raw _decode(String worldSrc, String detailSrc, String citiesSrc, String waterSr
       _doubles(w['label']),
       w['regions'] as int? ?? 0,
       w['shade'] as int? ?? 0,
+      w['short'] as String? ?? w['name'] as String,
+      w['labelTier'] as int? ?? 3,
       _RawShape(_rings(w['p'] as List, wq), _rings(d['p'] as List, dq)),
     ));
   }
@@ -155,7 +172,8 @@ _Raw _decode(String worldSrc, String detailSrc, String citiesSrc, String waterSr
   });
 
   return _Raw((proj['width'] as num).toDouble(), (proj['height'] as num).toDouble(),
-      countries, disputed, cityMap, lines('lakes'), lines('rivers'));
+      countries, disputed, cityMap, lines('lakes'), lines('rivers'), regionLevel('world'),
+      regionLevel('detail'), (regionLines['detail'] as Map<String, dynamic>).keys.toSet());
 }
 
 // ── UI side: arrays → Paths ──────────────────────────────────────────────────
@@ -188,6 +206,8 @@ MapGeometry _build(_Raw raw) {
       detail: _path(c.shape.detail),
       regionCount: c.regions,
       shade: c.shade,
+      shortName: c.shortName,
+      labelTier: c.labelTier,
     );
   }
   final disputed = [
@@ -216,6 +236,14 @@ MapGeometry _build(_Raw raw) {
     cities: cities,
     lakes: _path(raw.lakes),
     rivers: _path(raw.rivers, close: false),
+    // one path per country and level: the GPU then skips the countries off screen
+    regionLines: {
+      for (final code in raw.regionLineCountries)
+        code: (
+          world: _path(raw.regionLinesWorld[code] ?? const [], close: false),
+          detail: _path(raw.regionLinesDetail[code] ?? const [], close: false),
+        ),
+    },
     names: CountryNames(
       english: {for (final c in raw.countries) c.code: c.name},
       translated: {for (final c in raw.countries) c.code: c.names},

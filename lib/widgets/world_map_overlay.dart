@@ -88,8 +88,34 @@ class CityPin {
           : a.city.id.compareTo(b.city.id));
 }
 
-/// A name on the map and where it goes (screen pixels).
-typedef PlacedLabel = ({String text, TextPainter painter, Rect box});
+/// A name on the map, where it is now (screen pixels) and how visible (fading).
+typedef PlacedLabel = ({String code, String text, TextPainter painter, Rect box, double opacity});
+
+/// A country name chosen to show: glued to the country's fixed point ([anchor], map
+/// units), at a fixed [offset] in points from it.
+class LabelChoice {
+  const LabelChoice({
+    required this.code,
+    required this.text,
+    required this.painter,
+    required this.anchor,
+    required this.offset,
+  });
+
+  final String code;
+  final String text;
+  final TextPainter painter;
+  final Offset anchor;
+  final Offset offset;
+
+  PlacedLabel at(Matrix4 m, double opacity) => (
+        code: code,
+        text: text,
+        painter: painter,
+        box: (MapCamera.toScreen(m, anchor) + offset) & painter.size,
+        opacity: opacity,
+      );
+}
 
 /// A city pin's name pill.
 typedef PlacedPill = ({CityPin pin, TextPainter name, TextPainter count, Rect box});
@@ -124,21 +150,6 @@ class MapOverlay {
   static const double pinsFrom = 3.5;
   static const double selectedPinsFrom = 1.5;
 
-  /// Country names: smallest on-screen area (px²) of the main landmass for a name at all
-  /// (so more names appear as you zoom in).
-  static const double namesFromArea = 450;
-
-  /// A name's size goes with how big the country really is (its main landmass, map
-  /// units²), not with the zoom: Russia 15 pt capitals, Algeria 13.5 pt capitals,
-  /// Germany 12 pt, Romania 11 pt.
-  static (double, bool) nameSize(double mapArea) => mapArea >= 150000
-      ? (15, true)
-      : mapArea >= 40000
-          ? (13.5, true)
-          : mapArea >= 8000
-              ? (12, false)
-              : (11, false);
-
   final _texts = <(String, TextStyle), TextPainter>{};
   (double, String?, double)? _groupedFor;
   List<MapPin> _groups = const [];
@@ -148,13 +159,6 @@ class MapOverlay {
   /// Countries by size of their main landmass, largest first.
   late final List<MapCountryShape> _bySize = [...geometry.countries.values]
     ..sort((a, b) => (b.focus.width * b.focus.height).compareTo(a.focus.width * a.focus.height));
-
-  /// Second choice for a country's name: the middle of its main landmass, where that is
-  /// inside the country.
-  late final Map<String, Offset> _middle = {
-    for (final c in geometry.countries.values)
-      if (c.detail.contains(c.focus.center)) c.code: c.focus.center,
-  };
 
   late final TextStyle bubbleStyle = palette.ui(12, FontWeight.w600, color: palette.bubbleText);
   late final TextStyle clusterStyle = palette.ui(13, FontWeight.w600, color: palette.bubbleText);
@@ -271,96 +275,129 @@ class MapOverlay {
     ];
   }
 
-  /// Country names, Google Maps style: the larger a country is on screen, the sooner
-  /// (and larger) its name; the selected country and countries with teachers first. A
-  /// name that would overlap another, a bubble or a pin, or be cut off, is left out.
-  ///
-  /// [onlySelected]: just the selected country's name (placed before the pills, so it
-  /// always has a place); otherwise every name but that one.
-  List<PlacedLabel> countryLabels(Matrix4 camera, String? selected, Rect visible,
-      List<Rect> occupied, List<(MapPin, Offset)> bubbles, {bool onlySelected = false}) {
-    final scale = MapCamera.scaleOf(camera);
-    final bubbleOf = <String, (MapPin, Offset)>{
-      for (final b in bubbles)
-        if (!b.$1.isCluster) b.$1.members.single.code: b,
+  /// Country names (docs/world-map.md, "Map design spec (final)", B): which are shown is
+  /// decided only at zoom steps and when the map comes to rest ([decideLabels]); between
+  /// those moments each name just stays glued to its country's fixed point.
+  List<LabelChoice> _labels = const [];
+  List<LabelChoice> _leaving = const [];
+  Set<String> _entering = const {};
+
+  /// The names now chosen (tests).
+  List<LabelChoice> get labels => _labels;
+
+  /// The highest label tier shown at [scale]: giants from the world view, large from 2×,
+  /// medium from 4×, small from 6× (a little tolerance, so the world view itself counts).
+  int maxTierAt(double scale) {
+    final times = scale / worldScale * 1.02;
+    return times >= 6
+        ? 3
+        : times >= 4
+            ? 2
+            : times >= 2
+                ? 1
+                : 0;
+  }
+
+  /// Whether [code]'s name may show at [scale] (it still needs room): its tier is reached,
+  /// one step earlier with ISP teachers; the selected country always.
+  bool labelEligible(String code, double scale, String? selected) {
+    final c = geometry.countries[code];
+    if (c == null) return false;
+    return code == selected || c.labelTier <= maxTierAt(scale) + (_active.contains(code) ? 1 : 0);
+  }
+
+  /// The zoom steps at which names are decided again: the tiers' and the city pins'.
+  int stepAt(double scale) {
+    final times = scale / worldScale * 1.02;
+    return [1.0, 2.0, pinsFrom, 4.0, 6.0].where((s) => times >= s).length;
+  }
+
+  /// Fixed size per country, Inter Medium: giants 15 pt capitals (spacing 1.5), large 13 pt
+  /// capitals (spacing 1), medium 12 pt, small 11 pt.
+  static (double size, bool upper, double spacing) labelStyleOf(int tier) => switch (tier) {
+        0 => (15, true, 1.5),
+        1 => (13, true, 1),
+        2 => (12, false, 0.2),
+        _ => (11, false, 0.2),
+      };
+
+  /// Chooses the names to show for camera [m], in priority order (selected, tier,
+  /// countries with teachers, size). A name is left out if its box would stick out of
+  /// [visible] or overlap a chosen name or anything in [occupied] (bubbles, pins). Each
+  /// name sits on its country's fixed point (just below the country's own bubble, if it
+  /// has one there). Returns the names that appear, and remembers which disappear, for
+  /// the fade.
+  List<LabelChoice> decideLabels(Matrix4 m, String? selected, Rect visible, List<Rect> occupied,
+      List<(MapPin, Offset)> bubbles) {
+    final scale = MapCamera.scaleOf(m);
+    final bubbleOf = <String, MapPin>{
+      for (final (pin, _) in bubbles)
+        if (!pin.isCluster) pin.members.single.code: pin,
     };
-    final area = <String, double>{
-      for (final c in _bySize) c.code: c.focus.width * c.focus.height * scale * scale,
-    };
-    int rank(MapCountryShape c) => c.code == selected ? 0 : (_active.contains(c.code) ? 1 : 2);
-    final order = [..._bySize]..sort((a, b) {
-        final r = rank(a) - rank(b);
-        return r != 0 ? r : area[b.code]!.compareTo(area[a.code]!);
+    int rank(MapCountryShape c) => c.code == selected ? 0 : 1;
+    final order = [
+      for (final c in _bySize)
+        if (labelEligible(c.code, scale, selected)) c,
+    ]..sort((a, b) {
+        var d = rank(a) - rank(b);
+        if (d != 0) return d;
+        d = a.labelTier - b.labelTier;
+        if (d != 0) return d;
+        d = (_active.contains(a.code) ? 0 : 1) - (_active.contains(b.code) ? 0 : 1);
+        if (d != 0) return d;
+        return (b.focus.width * b.focus.height).compareTo(a.focus.width * a.focus.height);
       });
 
-    final candidates = <LabelCandidate<(String, TextPainter)>>[];
+    final taken = [...occupied];
+    final chosen = <LabelChoice>[];
     for (final c in order) {
-      if ((c.code == selected) != onlySelected) continue;
-      final a = area[c.code]!;
-      // the selected country is always named; one with teachers from half the usual size
-      final important = rank(c) < 2;
-      if (c.code != selected && a < namesFromArea * (important ? 0.5 : 1)) continue;
-      final at = MapCamera.toScreen(camera, c.label);
-      final middle = _middle[c.code];
-      // only countries near the screen (their label point within a screen of it)
-      if (!visible.inflate(visible.longestSide).contains(at)) continue;
-
-      final name = countryName(c.code);
-      final (natural, upper) = nameSize(c.focus.width * c.focus.height);
-      final size = c.code == selected ? 15.0 : natural;
-      final shown = upper ? name.toUpperCase() : name;
-      // measured in one colour; the colour is chosen once placed (see _recolour)
-      final t = text(shown,
-          palette.mapName(size, FontWeight.w600, onActive: false, letterSpacing: upper ? 1 : 0.2));
-      // far wider than the country: not yet (except the important ones)
-      if (!important && t.width > c.focus.width * scale * 3) continue;
-
-      final boxes = <Rect>[];
+      final anchor = MapCamera.toScreen(m, c.label);
+      if (!visible.inflate(200).contains(anchor)) continue;
+      final (size, upper, spacing) = labelStyleOf(c.labelTier);
+      final text = upper ? c.shortName.toUpperCase() : c.shortName;
+      final measured =
+          this.text(text, palette.mapName(size, FontWeight.w500, onActive: false, letterSpacing: spacing));
       final bubble = bubbleOf[c.code];
-      if (bubble != null) {
-        // next to its own bubble: below, then above
-        final (pin, b) = bubble;
-        final half = pin.outer(b).height / 2 + 2 + t.height / 2;
-        boxes.add(_centred(b + Offset(0, half), t.size));
-        boxes.add(_centred(b - Offset(0, half), t.size));
-      } else {
-        final points = [at, if (middle != null) MapCamera.toScreen(camera, middle)];
-        for (final p in points) {
-          boxes.add(_centred(p, t.size));
-        }
-        if (c.code == selected) {
-          // pins may sit on the label point: then near it, as long as it stays inside
-          for (final p in points) {
-            for (final dy in const [0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.2, -3.2, 4, -4, 4.8, -4.8]) {
-              for (final dx in const [0.0, 0.35, -0.35, 0.7, -0.7]) {
-                final box = _centred(p + Offset(dx * t.width, dy * t.height), t.size);
-                if (_inside(c, MapCamera.toMap(camera, box.center))) boxes.add(box);
-              }
-            }
-          }
-        }
-      }
-      candidates.add(LabelCandidate((shown, t), boxes));
+      // centred on the point, or hanging just below the country's own bubble there
+      final offset = Offset(-measured.width / 2,
+          bubble == null ? -measured.height / 2 : bubble.outer(anchor).height / 2 + 2);
+      final box = (anchor + offset) & measured.size;
+      if (!_within(visible, box)) continue; // cut off: hidden, never moved
+      // the selected country always shows (it is placed first, over its own pins)
+      if (c.code != selected && taken.any(box.inflate(2).overlaps)) continue;
+      // white on a country with teachers, dark on the light land
+      final under = _countryAt(MapCamera.toMap(m, box.center));
+      final onActive = under != null && _active.contains(under);
+      final painter = this.text(text,
+          palette.mapName(size, FontWeight.w500, onActive: onActive, letterSpacing: spacing));
+      taken.add(box);
+      chosen.add(LabelChoice(code: c.code, text: text, painter: painter, anchor: c.label, offset: offset));
     }
-    return [
-      for (final ((s, t), box) in placeLabels(candidates, visible: visible, occupied: occupied))
-        (text: s, painter: _recolour(s, t, box, camera), box: box),
-    ];
+
+    final now = {for (final l in chosen) l.code};
+    final before = {for (final l in _labels) l.code};
+    _leaving = [for (final l in _labels) if (!now.contains(l.code)) l];
+    _entering = now.difference(before);
+    _labels = chosen;
+    return chosen;
   }
+
+  /// Where the names are for camera [m], with their opacity while fading ([fade] 0 → 1
+  /// after each decision): they only move with the map.
+  List<PlacedLabel> labelsAt(Matrix4 m, double fade) => [
+        for (final l in _leaving)
+          if (fade < 1) l.at(m, 1 - fade),
+        for (final l in _labels) l.at(m, _entering.contains(l.code) ? fade : 1),
+      ];
+
+  static bool _within(Rect outer, Rect inner) =>
+      inner.left >= outer.left &&
+      inner.top >= outer.top &&
+      inner.right <= outer.right &&
+      inner.bottom <= outer.bottom;
 
   bool _inside(MapCountryShape c, Offset mapPoint) =>
       c.bbox.contains(mapPoint) && c.detail.contains(mapPoint);
-
-  /// White on a country with teachers, dark elsewhere: decided by where the name ended
-  /// up (next to a bubble it may lie on the light land or the sea).
-  TextPainter _recolour(String s, TextPainter t, Rect box, Matrix4 camera) {
-    final style = (t.text! as TextSpan).style!;
-    final under = _countryAt(MapCamera.toMap(camera, box.center));
-    final onActive = under != null && _active.contains(under);
-    final want = palette.mapName(style.fontSize!, style.fontWeight!,
-        onActive: onActive, letterSpacing: style.letterSpacing ?? 0.2);
-    return text(s, want);
-  }
 
   String? _countryAt(Offset mapPoint) {
     for (final d in geometry.disputed) {
@@ -409,7 +446,11 @@ class WorldMapOverlayPainter extends CustomPainter {
     required this.selected,
     required this.highlightedCityId,
     required this.insets,
-  }) : super(repaint: Listenable.merge([camera, drop]));
+    required this.labelFade,
+  }) : super(repaint: Listenable.merge([camera, drop, labelFade]));
+
+  /// 0 → 1 after each decision about which names show (MapOverlay.decideLabels).
+  final Animation<double> labelFade;
 
   final ValueNotifier<Matrix4> camera;
 
@@ -442,18 +483,11 @@ class WorldMapOverlayPainter extends CustomPainter {
       for (final (pin, at) in bubbles) pin.outer(at),
       for (final (_, tip) in tips) PushPin.bounds(tip),
     ];
-    // country names never wait for the numbers (nor for the bubbles to drop in): they
-    // keep clear of where the bubbles will be
-    // the selected country's name first, then the pills, then the other names
-    final selectedName =
-        overlay.countryLabels(m, selected, visible, occupied, bubbles, onlySelected: true);
-    occupied.addAll([for (final l in selectedName) l.box]);
+    // names were chosen at the last decision (never depend on the numbers); here they
+    // only follow the map. Pills keep clear of them.
+    final labels = overlay.labelsAt(m, labelFade.value);
+    occupied.addAll([for (final l in labels) if (l.opacity > 0.5) l.box]);
     final pills = overlay.pills(tips, visible, occupied, highlighted: highlightedCityId);
-    occupied.addAll([for (final p in pills) p.box]);
-    final labels = [
-      ...selectedName,
-      ...overlay.countryLabels(m, selected, visible, occupied, bubbles),
-    ];
     return MapOverlayLayout(bubbles: bubbles, cityPins: tips, pills: pills, labels: labels);
   }
 
@@ -472,7 +506,15 @@ class WorldMapOverlayPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
 
     for (final label in l.labels) {
-      label.painter.paint(canvas, label.box.topLeft);
+      if (label.opacity <= 0) continue;
+      if (label.opacity >= 1) {
+        label.painter.paint(canvas, label.box.topLeft);
+      } else {
+        canvas.saveLayer(label.box.inflate(4),
+            Paint()..color = Color.fromRGBO(0, 0, 0, label.opacity));
+        label.painter.paint(canvas, label.box.topLeft);
+        canvas.restore();
+      }
     }
 
     // pins from the back (north) to the front, so a lower head covers a higher needle
@@ -520,7 +562,8 @@ class WorldMapOverlayPainter extends CustomPainter {
       old.overlay != overlay ||
       old.selected != selected ||
       old.highlightedCityId != highlightedCityId ||
-      old.insets != insets;
+      old.insets != insets ||
+      old.labelFade != labelFade;
 }
 
 /// The green "online now" rings. Separate, under the bubbles, so their slow pulse

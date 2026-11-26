@@ -1,16 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../models/map_geometry.dart';
-import '../models/map_regions.dart';
 import '../models/map_stats.dart';
 import '../providers/world_map_providers.dart';
 import '../services/map_camera.dart';
 import '../services/map_hit_test.dart';
+import 'push_pin.dart';
 import 'world_map_overlay.dart';
 import 'world_map_painter.dart';
 import 'world_map_palette.dart';
@@ -35,8 +34,7 @@ class WorldMapView extends StatefulWidget {
     this.topInset = 0,
     this.legendInset = 0,
     required this.onTapCity,
-    required this.onCountriesInView,
-    this.regions = const {},
+
     this.palette = WorldMapPalette.clearSky,
   });
 
@@ -59,15 +57,6 @@ class WorldMapView extends StatefulWidget {
   /// Called with a tapped city pin of the selected country.
   final void Function(String country, String cityId) onTapCity;
 
-  /// The countries in view once zoomed in past [regionsFrom] × the world view (else
-  /// none), reported when the map comes to rest: their regions get loaded.
-  final ValueChanged<Set<String>> onCountriesInView;
-
-  /// Region borders of every country in view from this zoom, × the world view.
-  static const double regionsFrom = 2.5;
-
-  /// Regions loaded for the countries being looked at.
-  final Map<String, MapRegions> regions;
   final WorldMapPalette palette;
 
   @override
@@ -117,8 +106,12 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
 
   /// Lit up: the country under the finger.
   Path? _lit;
-  Map<String, MapRegions> _regions = const {};
-  Set<String> _inView = const {};
+
+  /// Country names: decided at zoom steps and when the map comes to rest, then faded in
+  /// (docs/world-map.md, "Map design spec (final)", B).
+  late final AnimationController _labelFade;
+  int? _labelStep;
+  Object? _labelsFor; // what the last decision was made for (selection, stats, viewport)
 
   MapGeometry get _g => widget.geometry;
 
@@ -129,6 +122,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       ..addListener(_onFlyTick);
     _drop = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
     _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+    _labelFade = AnimationController(vsync: this, duration: const Duration(milliseconds: 150));
   }
 
   @override
@@ -139,6 +133,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
     _fly.dispose();
     _drop.dispose();
     _pulse.dispose();
+    _labelFade.dispose();
     _camera?.dispose();
     super.dispose();
   }
@@ -170,36 +165,11 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       return;
     }
     _updateDetail(MapCamera.scaleOf(camera.value), rebuild: true);
+    // names: again at once when the zoom crosses a step, and when the map comes to rest
+    final step = _overlay?.stepAt(MapCamera.scaleOf(camera.value));
+    if (step != _labelStep) _decideLabels();
     _focusTimer?.cancel();
-    _focusTimer = Timer(const Duration(milliseconds: 150), _updateInView);
-  }
-
-  /// Once the map is still: the countries in view (zoomed in far enough for region
-  /// borders), so their regions get loaded and drawn; none when zoomed out.
-  void _updateInView() {
-    if (!mounted || _camera == null) return;
-    final m = _camera!.value;
-    final inView = MapCamera.scaleOf(m) >= _minScale * WorldMapView.regionsFrom
-        ? _countriesIn(Rect.fromPoints(
-            MapCamera.toMap(m, Offset.zero), MapCamera.toMap(m, _viewport.bottomRight(Offset.zero))))
-        : const <String>{};
-    if (setEquals(inView, _inView)) return;
-    setState(() => _inView = inView); // the regions to draw follow the view
-    widget.onCountriesInView(inView);
-  }
-
-  /// Countries (with regions) whose main landmass or outline is inside [area] (map units).
-  Set<String> _countriesIn(Rect area) => {
-        for (final c in _g.countries.values)
-          if (c.regionCount > 0 &&
-              (c.focus.overlaps(area) || (c.bbox.overlaps(area) && _anyPart(c, area))))
-            c.code,
-      };
-
-  /// Whether some of the country really is in [area] (its full bbox may span the world).
-  bool _anyPart(MapCountryShape c, Rect area) {
-    final probe = Path()..addRect(area);
-    return !Path.combine(PathOperation.intersect, probe, c.world).getBounds().isEmpty;
+    _focusTimer = Timer(const Duration(milliseconds: 150), _decideLabels);
   }
 
   /// Rounds the zoom to steps of 2^(1/4) (~19%) so the map repaints only when
@@ -261,24 +231,39 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
     ));
   }
 
-  // ── Taps ──────────────────────────────────────────────────────────────────
+  /// Region borders: 0 at the world view, 1 from 8× (zoomed into a country); follows the
+  /// zoom steps the land is repainted at anyway.
+  double get _regionStrength =>
+      (math.log(_strokeScale / _minScale) / math.ln2 / 3).clamp(0.0, 1.0);
 
-  /// The loaded regions that are drawn now: of every country in view once zoomed in,
-  /// and of the selected country a little earlier; never at world zoom. Decided when
-  /// the map comes to rest, so panning never repaints the world. The same map while
-  /// nothing changes.
-  Map<String, MapRegions> _regionsToShow() {
-    final scale = MapCamera.scaleOf(_camera!.value);
+  /// The part of the screen names may use: not under the summary, the legend or the sheet.
+  Rect get _labelArea => EdgeInsets.only(
+        top: widget.topInset,
+        bottom: math.max(widget.bottomInset, widget.legendInset),
+      ).deflateRect(Offset.zero & _viewport).deflate(4);
+
+  /// Chooses which country names show, for the camera as it is now; they fade in/out.
+  void _decideLabels() {
+    final overlay = _overlay;
+    final camera = _camera;
+    if (!mounted || overlay == null || camera == null || _viewport.isEmpty) return;
+    final m = camera.value;
     final selected = widget.selection.country;
-    final show = {
-      for (final e in widget.regions.entries)
-        if ((e.key == selected && scale > _minScale * 1.5) ||
-            (_inView.contains(e.key) && scale >= _minScale * WorldMapView.regionsFrom))
-          e.key: e.value,
-    };
-    if (!mapEquals(show, _regions)) _regions = show;
-    return _regions;
+    _labelStep = overlay.stepAt(MapCamera.scaleOf(m));
+    final bubbles = overlay.pinsAt(m, selected);
+    overlay.decideLabels(m, selected, _labelArea, [
+      for (final (pin, at) in bubbles) pin.outer(at),
+      for (final c in overlay.cityPinsAt(MapCamera.scaleOf(m), selected))
+        PushPin.bounds(MapCamera.toScreen(m, c.city.position)),
+    ], bubbles);
+    if (_still(context)) {
+      _labelFade.value = 1;
+    } else {
+      _labelFade.forward(from: 0);
+    }
   }
+
+  // ── Taps ──────────────────────────────────────────────────────────────────
 
   void _onTapUp(TapUpDetails d) {
     final m = _camera!.value;
@@ -443,7 +428,15 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       }
       final camera = _camera!;
       _overlay!.worldScale = _minScale; // thresholds for city pins
-      final regions = _regionsToShow();
+      // decide the names once the camera and the overlay are ready, and again whenever
+      // what they depend on changes (not on every frame)
+      final labelsFor = (widget.selection.country, _overlay, _viewport, widget.bottomInset);
+      if (labelsFor != _labelsFor) {
+        _labelsFor = labelsFor;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _decideLabels();
+        });
+      }
       return Listener(
         onPointerDown: _onPointerDown,
         onPointerMove: _onPointerMove,
@@ -482,7 +475,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
                           strokeScale: _strokeScale,
                           useDetail: _useDetail,
                           selected: widget.selection.country,
-                          regions: regions,
+                          regionStrength: _regionStrength,
                         ),
                       ),
                     ),
@@ -520,6 +513,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
                       overlay: _overlay!,
                       selected: widget.selection.country,
                       highlightedCityId: widget.selection.cityId,
+                      labelFade: _labelFade,
                     ),
                   ),
                 ),

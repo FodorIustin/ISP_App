@@ -29,9 +29,18 @@ class WorldMapPalette {
   /// Grey (disputed) areas: no names, not tappable.
   Color get disputed => const Color(0xFFB5BFCC);
 
-  /// White, 70% / 35%.
-  Color get border => const Color(0xB3FFFFFF);
-  Color get regionBorder => const Color(0x59FFFFFF);
+  /// Country borders: white 80%, always.
+  Color get border => const Color(0xCCFFFFFF);
+
+  /// Region (Admin 1) borders, by how far the map is zoomed in: [t] 0 at the world view
+  /// (white 30%, 0.4 px) to 1 when zoomed into a country (white 55%, 0.6 px).
+  (Color, double) regionLine(double t) {
+    final k = t.clamp(0.0, 1.0);
+    return (
+      const Color(0xFFFFFFFF).withValues(alpha: 0.30 + 0.25 * k),
+      0.4 + 0.2 * k,
+    );
+  }
 
   /// The sea colour at 80%.
   Color get river => const Color(0xCCD6E6F5);
@@ -100,8 +109,7 @@ class WorldMapPalette {
 
   // ── Strokes, in on-screen logical pixels at any zoom ────────────────────────
 
-  double get borderWidth => 0.7;
-  double get regionBorderWidth => 0.4;
+  double get borderWidth => 0.8;
   double get riverWidth => 0.7;
   double get selectedWidth => 2.2;
   double get selectedHaloWidth => 5;

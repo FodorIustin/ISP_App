@@ -1,13 +1,10 @@
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/map_geometry.dart';
-import '../models/map_regions.dart';
 import '../models/map_stats.dart';
 import '../services/firestore_map_stats_repository.dart';
 import '../services/map_asset_loader.dart';
-import '../services/map_region_loader.dart';
 import '../services/map_stats_repository.dart';
 
 /// Country shapes, disputed areas and cities: loaded once (in a background
@@ -15,28 +12,6 @@ import '../services/map_stats_repository.dart';
 final mapGeometryProvider = FutureProvider<MapGeometry>(
   (ref) => loadMapGeometry(rootBundle),
 );
-
-/// One country's regions, or null if it has none. Loaded the first time the country is
-/// in view (zoomed in) or selected, then kept for the session.
-final mapRegionsProvider = FutureProvider.family<MapRegions?, String>((ref, code) async {
-  final geometry = await ref.watch(mapGeometryProvider.future);
-  if ((geometry.countries[code]?.regionCount ?? 0) == 0) return null;
-  return loadMapRegions(rootBundle, code);
-});
-
-/// The countries in view once the map is zoomed in far enough for region borders (set
-/// by the map when it comes to rest); empty when zoomed out.
-class MapInViewNotifier extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => const {};
-
-  void set(Set<String> codes) {
-    if (!setEquals(codes, state)) state = codes;
-  }
-}
-
-final mapInViewProvider =
-    NotifierProvider.autoDispose<MapInViewNotifier, Set<String>>(MapInViewNotifier.new);
 
 /// Where the numbers come from. Tests and the benchmark override it with
 /// SampleMapStatsRepository.

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/map_geometry.dart';
-import '../models/map_regions.dart';
 import '../models/map_stats.dart';
 import '../providers/world_map_providers.dart';
 import '../widgets/country_search_sheet.dart';
@@ -26,9 +25,6 @@ class WorldMapScreen extends ConsumerWidget {
     final selection = ref.watch(mapSelectionProvider);
     final select = ref.read(mapSelectionProvider.notifier);
     const palette = WorldMapPalette.clearSky;
-    final inView = ref.watch(mapInViewProvider);
-    final loadedRegions = ref.watch(_shownRegions(
-        ([...{?selection.country, ...inView}]..sort()).join(',')));
 
     final g = geometry.value;
     final live = stats.value;
@@ -72,8 +68,6 @@ class WorldMapScreen extends ConsumerWidget {
                               selection: selection,
                               bottomInset: code == null ? 0 : sheetHeight,
                               palette: palette,
-                              regions: loadedRegions,
-                              onCountriesInView: ref.read(mapInViewProvider.notifier).set,
                               topInset: 52,
                               legendInset: 96 + MediaQuery.paddingOf(context).bottom,
                               onTapCity: (country, city) =>
@@ -165,16 +159,6 @@ class WorldMapScreen extends ConsumerWidget {
     if (code != null) select.selectCountry(code);
   }
 }
-
-/// The regions to draw: of the selected country and of every country in view (zoomed
-/// in), as each one finishes loading. Keyed by the codes, sorted and joined with ",", so
-/// the map stays the same object while nothing changes; each file is loaded once per
-/// session (mapRegionsProvider keeps it).
-final _shownRegions =
-    Provider.autoDispose.family<Map<String, MapRegions>, String>((ref, codes) => {
-          for (final code in codes.split(','))
-            if (code.isNotEmpty) code: ?ref.watch(mapRegionsProvider(code)).value,
-        });
 
 /// A quiet note above the map (offline, nothing yet, about the borders).
 class _Chip extends StatelessWidget {

@@ -15,7 +15,8 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 7 | Wrap-up | done |
 | 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done |
 | 9 | Palette "Evening Mediterranean", Inter, sheet and legend polish | done |
-| 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done (for review) |
+| 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done |
+| 11 | Final spec: region line mesh, label tiers and anchors (see "Map design spec (final)") | done (for review) |
 
 ## Before release
 
@@ -44,7 +45,7 @@ Not verified yet; each must be done before real users get the map:
 
 ## Map assets (Phase 1)
 
-`assets/map/world.json`, `detail.json`, `cities.json` and `regions/XX.json` are generated once, offline, by
+`assets/map/world.json`, `detail.json`, `cities.json`, `water.json` and `region_lines.json` are generated once, offline, by
 `scripts/map/build_map_data.js` from Natural Earth (public domain): Admin 0 countries
 and breakaway/disputed areas at 1:50m, populated places at 1:10m. Never edit them by
 hand.
@@ -71,16 +72,14 @@ The build also writes `functions/map/places.json` (the list of valid countries a
 cities the server checks against), so a rebuild needs the functions redeployed too, with
 the new app build. `scripts/map/source/` and `scripts/map/node_modules/` are gitignored.
 
-### Regions (Phase 8)
+### Regions (Phase 8, redone in Phase 11)
 
-Natural Earth 1:10m states/provinces, one file per country (`scripts/map/regions.mjs`
-has the format), 4,515 regions in 211 countries, 2.6 MB together (target 4 MB, tested).
-A file is loaded only when its country is selected or in view zoomed in (see "Region
-borders" below). Only the borders
-*between* regions are drawn, clipped to the country, because the country outlines come
-from the coarser 1:50m data. No numbers per region, ever (privacy). Grey areas: a region
-at least half inside one is left out, and grey is drawn over regions; the build prints
-every region left out.
+Natural Earth 1:10m states/provinces → `assets/map/region_lines.json`: only the borders
+*between* regions of the same country (no coastlines, no country borders), one line mesh
+at two detail levels like the countries, built by `scripts/map/regions.mjs`. See "Map
+design spec (final)", A. No region names and no numbers per region, ever (privacy). Grey
+areas: a region at least half inside one is left out, and grey is drawn over the lines; the
+build prints every region left out.
 
 ### Look ("Clear sky")
 
@@ -98,8 +97,8 @@ Orange or Teal on the map, sheet, legend or summary; a test checks it).
   each other, e.g. Belgium, Germany, France, Luxembourg, and countries ringed by an odd
   number of neighbours), so a fourth close shade `#8DAAD2` is used where three can't:
   17 of 236 countries. A test recomputes the neighbours and checks no two share a shade.
-- Borders white 70%, 0.7 pt; region (Admin 1) borders white 35%, 0.4 pt; rivers (zoomed in)
-  the sea colour at 80%. Widths stay the same on screen at any zoom.
+- Borders and region borders: see "Map design spec (final)", A. Rivers (zoomed in): the
+  sea colour at 80%. Widths stay the same on screen at any zoom.
 - Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
   to 60% (the sea laid over it at 40%).
 - Online now: a pulsing `#22C55E` ring. As text on white, green is `#15803D` (5.0:1).
@@ -109,16 +108,6 @@ Orange or Teal on the map, sheet, legend or summary; a test checks it).
 
 Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth 1:50m) are only
 drawn, never tapped; rivers from a little above world zoom.
-
-### Region borders
-
-From 2.5× the world view (`WorldMapView.regionsFrom`; the world view = the whole world fits
-the screen), the Admin 1 borders of **every country in view** are drawn (Romania: 41
-counties and Bucharest); the selected country's from 1.5×. No region names; a tap on a
-region selects its country. When the map comes to rest, it reports the countries in view
-(`mapInViewProvider`); their files load one at a time in a background isolate
-(`loadMapRegions`) and stay cached for the session (`mapRegionsProvider`). Only countries in
-view are drawn, and panning never repaints the land (the set changes only at rest).
 
 ### Bubbles, push pins and names
 
@@ -134,14 +123,7 @@ view are drawn, and panning never repaints the land (the set changes only at res
   published (≥ 3 teachers); restricted countries publish none. Next to the head, a white
   pill with the name and the number. Touch area 44×44 around the whole pin; a tap selects
   the country and highlights the city in the sheet.
-- **Names**, Google Maps style (`MapOverlay.countryLabels`): on each country's main
-  landmass; a name appears once the landmass covers 450 px² on screen (225 for countries
-  with teachers; the selected country always). Priority: selected, countries with
-  teachers, then by on-screen size. The size goes with the country's real size: 15 pt or
-  13.5 pt capitals with letter-spacing for the biggest, 12 or 11 pt for the rest, 15 pt
-  for the selected one. Dark `#1B2A44` with a white halo, or white with a dark halo where
-  the name lies on a country with teachers. Never overlapping each other, a bubble, a pin
-  or a pill, never cut off: a name with no room is left out.
+- **Names**: see "Map design spec (final)", B.
 - Pins drop in on opening and rings pulse, unless the phone's "reduce motion" is on.
 - The summary counts every country with teachers; "online now" adds only what the server
   publishes, so restricted countries add nothing to it.
@@ -150,6 +132,84 @@ To take design screenshots on the emulators: `benchmark/world_map_screenshots.da
 run it is at the top of the file) shows the world, Europe, a zoomed-in view, Romania and
 Mongolia in turn and prints `MAPSHOT <name>` for each; `xcrun simctl io booted screenshot
 x.png` catches it.
+
+## Map design spec (final)
+
+Agreed with the project owner; replaces every earlier note on borders and names. Everything
+else (palette, bubbles, push pins, sheet, summary chip, legend) is as described above.
+
+### A. Borders
+
+1. Country borders: always visible, white ~80% opacity, ~0.8 px at any zoom.
+2. Region borders (Admin 1: states, provinces, counties; in Romania all 41 counties +
+   Bucharest) for EVERY country at EVERY zoom level, including the opening world view.
+   No names.
+3. Built in `scripts/map/build_map_data.js` (via `regions.mjs`) as one line mesh of
+   INTERIOR region boundaries only (no coastlines, no country borders), at two detail
+   levels like the countries (`assets/map/region_lines.json`); the app draws each level as
+   one cached path.
+4. Visibility: world view white ~30% opacity, ~0.4 px; increasing with zoom to ~55%
+   opacity, ~0.6 px when zoomed into a country. Clearly visible on both the light land
+   and the ISP blue `#2F5596`.
+5. Panning and zooming stay smooth with all region lines drawn.
+
+### B. Country labels
+
+1. Anchor: each label sits at ONE fixed geographic point per country (Natural Earth
+   LABEL_X / LABEL_Y, precomputed in the build script). It stays glued to that point while
+   panning and zooming; its position is never recomputed from the visible area, never
+   shifted to fit the screen.
+2. Which labels show, by Natural Earth's MIN_LABEL per country (`labelTier` in
+   `world.json`, computed by the build), mapped to zoom steps (× the world view, the zoom
+   at which the whole world fits the screen):
+    - opening world view (1×): only the giants, when on screen (Russia, China, USA, Canada,
+     Brazil, Australia, India, Kazakhstan);
+   - about 2×: large countries appear;
+   - about 4×: medium;
+   - about 6× and beyond: small.
+   - Countries with ISP teachers may appear one step earlier; the selected country always
+     shows.
+3. No flicker: which labels are visible is decided only when the zoom crosses one of those
+   steps or when a gesture ends, never on every frame while panning. Fade in/out ~150 ms.
+   If two labels would overlap, the lower-priority one is hidden (decided at those same
+   moments). A label that would be cut off at the screen edge is hidden rather than moved.
+4. Short names: Natural Earth NAME, not NAME_LONG/FORMAL: China (not "People's Republic of
+   China"), USA, Bosnia, N. Macedonia, DR Congo, Czechia, etc.
+5. Style, with a fixed size per country (labels don't grow with zoom), Inter Medium:
+   - giants 15 pt UPPERCASE, letter-spacing ~1.5;
+   - large 13 pt UPPERCASE, letter-spacing ~1;
+   - medium 12 pt and small 11 pt in normal case.
+   Colour `#1B2A44` with a thin white halo on light land; white with a thin dark halo on
+   `#2F5596`.
+
+### How it is implemented
+
+- **Tiers** (`labelTier`, build script): Natural Earth's MIN_LABEL alone doesn't give the
+  giant set (the UK, Germany, Kenya… are 1.7 too, Kazakhstan 2.7), so: giant = MIN_LABEL
+  ≤ 2.7 and land area ≥ 2.5 million km² (Russia, Canada, USA, China, Brazil, Australia,
+  India, Kazakhstan, and Argentina, which is as big as Kazakhstan); large = MIN_LABEL ≤ 2.7;
+  medium = MIN_LABEL ≤ 4; small = the rest. Steps: giants from 1×, large from 2×, medium
+  from 4×, small from 6×.
+- **Short names** (`short` in `world.json`): Natural Earth NAME, with a few shorter
+  forms: USA, Bosnia, N. Macedonia, DR Congo (`SHORT_NAMES` in the build script). Labels
+  only; the sheet and the search keep the full English name.
+- **Decisions**: at each zoom step (also 3.5×, where city pins appear), when the map comes
+  to rest after a gesture or a flight, and when the selection or the numbers change. Then:
+  every candidate whose box lies fully inside the free part of the screen, in priority
+  order (selected, then tier, then countries with teachers, then size), unless it would
+  overlap a label already chosen, a bubble or a pin. The selected country's name always
+  shows (only cut off is hidden), even over its own pins; pills keep clear of names.
+- **Bubbles**: a country's bubble sits on the same point as its name; while the country
+  has its own bubble, the name hangs just below it (a fixed offset in points from the same
+  anchor, so it still moves exactly with the map).
+- **Region lines**: one mesh in the asset (coarse 293 KB, detailed 895 KB), built at load
+  into a cached path per country and level (coarse below 1.2 px per map unit, detailed
+  above), so drawing skips the countries off screen: zoomed in, that rasterised about 4×
+  faster than one path (16 vs 68 ms in the host test renderer). Opacity and width are
+  interpolated between the world view (30%, 0.4 px) and 8× (55%, 0.6 px), in the zoom
+  steps the land is repainted at anyway. Smoothness on a real iPhone is not measured yet
+  (see "Performance check on the iPhone"); with all lines the land layer costs about 2×
+  more to draw than without, by the same host measure.
 
 ## City on the user (Phase 4)
 

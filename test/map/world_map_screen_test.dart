@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_app/models/map_regions.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/map_camera.dart';
+import 'package:my_app/services/map_projection.dart';
 import 'package:my_app/services/map_stats_repository.dart';
 import 'package:my_app/widgets/country_stats_sheet.dart';
 import 'package:my_app/widgets/world_map_overlay.dart';
@@ -25,7 +25,6 @@ void main() {
       overrides: [
         mapGeometryProvider.overrideWith((ref) async => g),
         mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
-        testRegionsOverride,
       ],
       child: const MaterialApp(home: WorldMapScreen()),
     ));
@@ -90,7 +89,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('selecting a country: haptic tick, its regions load, a region tap selects it',
+  testWidgets('selecting a country: haptic tick; a tap on a region selects its country',
       (tester) async {
     final haptics = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
@@ -101,55 +100,45 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
     await pumpMap(tester);
-    WorldMapView view() => tester.widget<WorldMapView>(find.byType(WorldMapView));
-    expect(view().regions, isEmpty, reason: 'none loaded at first');
-
     final body = tester.getRect(find.byType(InteractiveViewer));
     await tapMap(tester, await lookAt(tester, 'RO'));
     expect(haptics, ['HapticFeedbackType.lightImpact']);
-    expect(view().regions.keys, contains('RO'));
     final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    expect(container.read(mapSelectionProvider).country, 'RO');
     container.read(mapSelectionProvider.notifier).clear();
     await tester.pumpAndSettle();
 
-    // a county of Bulgaria (no names on regions): the tap selects Bulgaria
+    // in a county of Bulgaria (Haskovo): no names on regions, the tap selects Bulgaria
     await lookAt(tester, 'BG');
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    final bg = view().regions['BG'];
-    expect(bg, isNotNull, reason: 'regions of the countries in view');
-    final county = bg!.regions.firstWhere((r) => r.name.isNotEmpty && r.label != Offset.zero);
-    await tapMap(tester, MapCamera.toScreen(camera(tester), county.label) + body.topLeft);
+    await tapMap(
+        tester, MapCamera.toScreen(camera(tester), MapProjection.project(25.6, 41.9)) + body.topLeft);
     expect(container.read(mapSelectionProvider).country, 'BG');
   });
 
-  testWidgets('zoomed in: region borders of every country in view, not only the selected',
-      (tester) async {
+  testWidgets('region borders: every country, every zoom; stronger zoomed in', (tester) async {
     await pumpMap(tester);
-    Map<String, MapRegions> drawn() => tester
+    WorldMapPainter land() => tester
         .widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((c) => c.painter)
         .whereType<WorldMapPainter>()
-        .single
-        .regions;
+        .single;
     final size = tester.getSize(find.byType(WorldMapView));
     final world = MapCamera.minScale(size, g.size);
-    void look(double times) => tester
-        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
-        .transformationController!
-        .value = MapCamera.centreOn(g.countries['RO']!.label, world * times, Offset.zero & size);
+    Future<void> look(double times) async {
+      tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!
+          .value = MapCamera.centreOn(g.countries['RO']!.label, world * times, Offset.zero & size);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+    }
 
-    look(2);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    expect(drawn(), isEmpty, reason: 'below 2.5× the world view');
-
-    look(3);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    expect(drawn().keys, containsAll(['RO', 'BG', 'HU', 'RS', 'UA', 'MD']));
-    expect(drawn().keys, isNot(contains('AU')), reason: 'only what is in view');
-    expect(drawn().keys, isNot(contains('US')));
+    await look(1);
+    final atWorld = land().regionStrength;
+    expect(atWorld, lessThan(0.2));
+    await look(16);
+    expect(land().regionStrength, 1);
+    expect(land().useDetail, isTrue, reason: 'the detailed lines zoomed in');
   });
 
   testWidgets('summary at the top; the borders remark is behind the info button', (tester) async {
@@ -194,27 +183,6 @@ void main() {
         greaterThan(1));
   });
 
-  testWidgets('regions: gone again after pinching out to world zoom', (tester) async {
-    await pumpMap(tester);
-    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
-    container.read(mapSelectionProvider.notifier).selectCountry('RO');
-    await tester.pumpAndSettle();
-    Map<String, MapRegions> drawn() => tester
-        .widgetList<CustomPaint>(find.byType(CustomPaint))
-        .map((c) => c.painter)
-        .whereType<WorldMapPainter>()
-        .single
-        .regions;
-    expect(drawn().keys, ['RO']);
-    final size = tester.getSize(find.byType(WorldMapView));
-    tester
-        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
-        .transformationController!
-        .value = MapCamera.fit(Offset.zero & g.size, size, minScale: MapCamera.minScale(size, g.size));
-    await tester.pumpAndSettle();
-    expect(drawn(), isEmpty);
-  });
-
   testWidgets('pins drop in and online rings pulse; not with "reduce motion"', (tester) async {
     Future<(double, bool)> open() async {
       await tester.pumpWidget(ProviderScope(
@@ -222,8 +190,7 @@ void main() {
         overrides: [
           mapGeometryProvider.overrideWith((ref) async => g),
           mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
-          testRegionsOverride,
-        ],
+          ],
         child: const MaterialApp(home: WorldMapScreen()),
       ));
       await tester.pump();
@@ -294,7 +261,6 @@ void main() {
         overrides: [
         mapGeometryProvider.overrideWith((ref) async => g),
         mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
-        testRegionsOverride,
       ],
         child: const MaterialApp(home: WorldMapScreen()),
       ));

@@ -50,7 +50,7 @@ flutter:
     - assets/map/detail.json
     - assets/map/cities.json
     - assets/map/water.json
-    - assets/map/regions/
+    - assets/map/region_lines.json
     # Inter's licence, shown in the app's licence page (see main.dart)
     - assets/fonts/inter/OFL.txt
 

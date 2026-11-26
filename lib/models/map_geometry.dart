@@ -14,6 +14,7 @@ class MapGeometry {
     required this.names,
     required this.lakes,
     required this.rivers,
+    this.regionLines = const {},
   });
 
   final Size size;
@@ -34,6 +35,12 @@ class MapGeometry {
   final Path lakes;
   final Path rivers;
 
+  /// The borders between regions (Admin 1) of every country (no coastlines, no country
+  /// borders), coarse and detailed, drawn at every zoom (assets/map/region_lines.json;
+  /// docs/world-map.md, "Map design spec (final)", A). Cached as one path per country and
+  /// level, so drawing skips what is off screen (about 4× faster zoomed in than one path).
+  final Map<String, ({Path world, Path detail})> regionLines;
+
   MapCity? city(String countryCode, String cityId) {
     for (final c in cities[countryCode] ?? const <MapCity>[]) {
       if (c.id == cityId) return c;
@@ -52,7 +59,16 @@ class MapCountryShape {
     required this.detail,
     required this.regionCount,
     this.shade = 0,
+    this.shortName = '',
+    this.labelTier = 3,
   });
+
+  /// Its name on the map: Natural Earth's short NAME (China, USA, Bosnia, DR Congo).
+  final String shortName;
+
+  /// Its label's tier: 0 giant, 1 large, 2 medium, 3 small. Decides from which zoom
+  /// step its name shows and its size (docs/world-map.md, "Map design spec (final)", B).
+  final int labelTier;
 
   final String code;
 
@@ -60,7 +76,7 @@ class MapCountryShape {
   /// by the map build so that neighbours never share one (scripts/map/shades.mjs).
   final int shade;
 
-  /// Regions in assets/map/regions/XX.json; 0 when there is no such file.
+  /// How many regions (Admin 1) it has; 0 or 1 = no region lines.
   final int regionCount;
 
   /// Full extent (all islands and territories); used to prefilter hit-tests.

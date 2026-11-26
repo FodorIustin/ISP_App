@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../models/map_geometry.dart';
-import '../models/map_regions.dart';
 import 'world_map_palette.dart';
 
 /// Paints the land, in map units, inside the InteractiveViewer (which scales and moves
@@ -20,7 +19,7 @@ class WorldMapPainter extends CustomPainter {
     required this.strokeScale,
     required this.useDetail,
     required this.selected,
-    required this.regions,
+    this.regionStrength = 0,
   });
 
   final MapGeometry geometry;
@@ -36,9 +35,10 @@ class WorldMapPainter extends CustomPainter {
   /// Zoom (pixels per map unit) from which rivers are drawn.
   static const riversFrom = 0.4;
 
-  /// Countries whose region (Admin 1) borders are drawn: those in view once zoomed in
-  /// (the map passes only those, so nothing off screen is drawn). No region names.
-  final Map<String, MapRegions> regions;
+  /// How strongly region (Admin 1) borders are drawn: 0 at the world view, 1 when zoomed
+  /// into a country (see WorldMapPalette.regionLine). They are always drawn, for every
+  /// country, as one cached path per detail level. No region names.
+  final double regionStrength;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -54,19 +54,13 @@ class WorldMapPainter extends CustomPainter {
       canvas.drawPath(shape(c), fill);
     }
 
-    regions.forEach((code, r) {
-      final c = geometry.countries[code];
-      if (c == null) return;
-      canvas.save();
-      canvas.clipPath(shape(c)); // regions come from a more detailed source
-      canvas.drawPath(
-        r.borders,
-        stroke
-          ..color = palette.regionBorder
-          ..strokeWidth = palette.regionBorderWidth / strokeScale,
-      );
-      canvas.restore();
-    });
+    final (regionColour, regionWidth) = palette.regionLine(regionStrength);
+    stroke
+      ..color = regionColour
+      ..strokeWidth = regionWidth / strokeScale;
+    for (final lines in geometry.regionLines.values) {
+      canvas.drawPath(useDetail ? lines.detail : lines.world, stroke);
+    }
 
     // at world zoom rivers would only be clutter
     if (strokeScale >= riversFrom) {
@@ -135,7 +129,7 @@ class WorldMapPainter extends CustomPainter {
       old.strokeScale != strokeScale ||
       old.useDetail != useDetail ||
       old.selected != selected ||
-      old.regions != regions;
+      old.regionStrength != regionStrength;
 }
 
 /// What is under the finger (or the region just tapped), over the map. Separate from

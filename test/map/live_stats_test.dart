@@ -185,7 +185,6 @@ void main() {
         overrides: [
           mapGeometryProvider.overrideWith((ref) async => g),
           mapStatsRepositoryProvider.overrideWithValue(fake),
-          testRegionsOverride,
         ],
         child: const MaterialApp(home: WorldMapScreen()),
       ));

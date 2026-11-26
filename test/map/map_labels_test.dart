@@ -171,9 +171,18 @@ void main() {
 
     /// Everything placed on a [screen]-sized map, checked: no name overlaps another, a
     /// bubble, a pin or a pill, and none is cut off.
-    MapOverlayLayout layout(MapOverlay o, Matrix4 m, {String? selected}) {
+    ///
+    /// The names are decided for [decideAt] (default: [m]) and then only follow the map.
+    MapOverlayLayout layout(MapOverlay o, Matrix4 m, {String? selected, Matrix4? decideAt}) {
       final drop = AnimationController(vsync: const TestVSync(), value: 1);
       addTearDown(drop.dispose);
+      final d = decideAt ?? m;
+      final bubbles = o.pinsAt(d, selected);
+      o.decideLabels(d, selected, screen.deflate(4), [
+        for (final (pin, at) in bubbles) pin.outer(at),
+        for (final c in o.cityPinsAt(MapCamera.scaleOf(d), selected))
+          PushPin.bounds(MapCamera.toScreen(d, c.city.position)),
+      ], bubbles);
       final l = WorldMapOverlayPainter(
         camera: ValueNotifier(m),
         drop: drop,
@@ -181,16 +190,24 @@ void main() {
         selected: selected,
         highlightedCityId: null,
         insets: EdgeInsets.zero,
+        labelFade: drop,
       ).layout(m, screen.size);
+      if (decideAt != null) return l; // moved since: names may have left the screen
       final labels = [for (final x in l.labels) x.box];
+      // the selected country's name may lie over its own pins (it always shows)
+      final others = [for (final x in l.labels) if (x.code != selected) x.box];
       final pills = [for (final x in l.pills) x.box];
       expectNoOverlap([...labels, ...pills]);
       final markers = [
         for (final (pin, at) in l.bubbles) pin.outer(at),
         for (final (_, tip) in l.cityPins) PushPin.bounds(tip),
       ];
-      for (final b in [...labels, ...pills]) {
+      for (final b in [...others, ...pills]) {
         expect(markers.any(b.overlaps), isFalse, reason: '$b over a bubble or pin');
+        expect(screen.contains(b.topLeft) && screen.contains(b.bottomRight), isTrue,
+            reason: '$b cut off');
+      }
+      for (final b in labels) {
         expect(screen.contains(b.topLeft) && screen.contains(b.bottomRight), isTrue,
             reason: '$b cut off');
       }
@@ -216,36 +233,98 @@ void main() {
       }
     });
 
-    test('world view: only the biggest countries are named; more appear as you zoom', () {
-      final atWorld = names(layout(overlay, world));
-      expect(atWorld, contains('RUSSIA'));
-      expect(atWorld, isNot(contains('Luxembourg')));
-      expect(atWorld.length, lessThan(30));
-      final europe = MapCamera.fit(MapCamera.europe, screen.size, minScale: minScale);
-      final closer = names(layout(overlay, europe));
-      expect(closer.length, greaterThan(atWorld.where((n) => closer.contains(n)).length));
-      expect(closer, containsAll(['Italy', 'Spain']));
-      expect(closer, isNot(contains('RUSSIA')), reason: 'its label point is off screen');
+    const giants = {
+      'RUSSIA', 'CHINA', 'USA', 'CANADA', 'BRAZIL', 'AUSTRALIA', 'INDIA', 'KAZAKHSTAN',
+      'ARGENTINA',
+    };
+    Matrix4 at(String code, double times) =>
+        MapCamera.centreOn(g.countries[code]!.label, minScale * times, screen);
+
+    test('world view: only the giants; more names at 2×, 4×, 6×', () {
+      final none = overlayOf(const {});
+      final atWorld = names(layout(none, world));
+      expect(atWorld, isNotEmpty);
+      expect(giants, containsAll(atWorld));
+      expect(atWorld, containsAll(['RUSSIA', 'CHINA', 'CANADA']));
+
+      // the tiers shown at each zoom (× the world view): giants 0, large 1, medium 2, small 3
+      Set<int> tiers(String code, double times) => {
+            for (final l in layout(none, at(code, times)).labels) g.countries[l.code]!.labelTier,
+          };
+      for (final code in ['DE', 'RO', 'US', 'BR', 'IN', 'NG']) {
+        expect(tiers(code, 1.6).every((t) => t <= 0), isTrue, reason: '$code 1.6×');
+        expect(tiers(code, 3).every((t) => t <= 1), isTrue, reason: '$code 3×');
+        expect(tiers(code, 5).every((t) => t <= 2), isTrue, reason: '$code 5×');
+      }
+      expect(tiers('DE', 2.2), contains(1));
+      expect(tiers('RO', 4.5), contains(2));
+      expect(tiers('RO', 7), contains(3));
     });
 
-    test('big countries in capitals with spacing; the selected country larger', () {
-      final l = layout(overlay, world);
-      final russia = l.labels.firstWhere((x) => x.text == 'RUSSIA');
-      final style = (russia.painter.text! as TextSpan).style!;
-      expect(style.fontSize, 15);
-      expect(style.letterSpacing, 1);
-      expect(style.fontFamily, 'Inter');
-      expect(MapOverlay.nameSize(g.countries['DZ']!.focus.width * g.countries['DZ']!.focus.height),
-          (13.5, true));
-      expect(MapOverlay.nameSize(g.countries['DE']!.focus.width * g.countries['DE']!.focus.height),
-          (12.0, false));
-      expect(MapOverlay.nameSize(g.countries['LU']!.focus.width * g.countries['LU']!.focus.height),
-          (11.0, false));
+    test('countries with teachers one step earlier; the selected country always', () {
+      // Romania is medium (from 4×); with teachers, from 2×
+      expect(g.countries['RO']!.labelTier, 2);
+      final ro = overlayOf({'RO': country('RO', 5)});
+      final none = overlayOf(const {});
+      expect(ro.labelEligible('RO', minScale * 2.2, null), isTrue);
+      expect(none.labelEligible('RO', minScale * 2.2, null), isFalse);
+      expect(none.labelEligible('RO', minScale * 4.2, null), isTrue);
+      expect(ro.labelEligible('RO', minScale * 1.5, null), isFalse);
+      // a small country, selected at world view
+      expect(none.labelEligible('MD', minScale, 'MD'), isTrue);
+      expect(none.labelEligible('MD', minScale, null), isFalse);
+      expect(names(layout(overlayOf(const {}), at('MD', 1.2), selected: 'MD')),
+          contains('Moldova'));
+    });
 
-      final ro = layout(overlay, fitted('RO'), selected: 'RO')
-          .labels
-          .firstWhere((x) => x.text.toLowerCase() == 'romania');
-      expect((ro.painter.text! as TextSpan).style!.fontSize, 15);
+    test('short names; fixed size per country, Inter Medium', () {
+      final none = overlayOf(const {});
+      final l = layout(none, world);
+      TextStyle styleOf(String text, MapOverlayLayout l) =>
+          (l.labels.firstWhere((x) => x.text == text).painter.text! as TextSpan).style!;
+      final russia = styleOf('RUSSIA', l);
+      expect([russia.fontSize, russia.letterSpacing, russia.fontWeight, russia.fontFamily],
+          [15, 1.5, FontWeight.w500, 'Inter']);
+      expect(names(l), isNot(contains("PEOPLE'S REPUBLIC OF CHINA")));
+      // the same size however far in
+      expect(styleOf('RUSSIA', layout(none, at('RU', 3))).fontSize, 15);
+      final de = styleOf('GERMANY', layout(none, at('DE', 8)));
+      expect([de.fontSize, de.letterSpacing], [13, 1]);
+      expect(styleOf('Romania', layout(none, at('RO', 8))).fontSize, 12);
+      expect(styleOf('Romania', layout(none, at('RO', 20))).fontSize, 12);
+      expect(g.countries['MD']!.labelTier, 3);
+      expect(styleOf('Moldova', layout(none, at('MD', 12))).fontSize, 11);
+      for (final (code, short) in [
+        ('US', 'USA'), ('CN', 'China'), ('BA', 'Bosnia'), ('MK', 'N. Macedonia'),
+        ('CD', 'DR Congo'), ('CZ', 'Czechia'),
+      ]) {
+        expect(g.countries[code]!.shortName, short);
+      }
+    });
+
+    test('a name stays glued to its point while panning, and only changes at a decision', () {
+      final none = overlayOf(const {});
+      final m = at('DE', 2.5);
+      final before = layout(none, m);
+      expect(before.labels, isNotEmpty);
+      final t = m.getTranslation();
+      final moved = m.clone()..setTranslationRaw(t.x - 37, t.y + 23, 0);
+      final after = layout(none, moved, decideAt: m); // panned, no decision yet
+      expect(names(after), names(before), reason: 'no names come or go while panning');
+      for (final l in after.labels) {
+        final was = before.labels.firstWhere((x) => x.code == l.code);
+        expect(l.box.topLeft - was.box.topLeft, const Offset(-37, 23) * 1, reason: l.text);
+        // the same geographic point
+        final c = none.labels.firstWhere((x) => x.code == l.code);
+        expect((MapCamera.toMap(moved, l.box.topLeft - c.offset) - g.countries[l.code]!.label)
+                .distance,
+            lessThan(1e-6));
+      }
+      // after the decision at rest: still on the same points
+      for (final l in layout(none, moved).labels) {
+        final c = none.labels.firstWhere((x) => x.code == l.code);
+        expect(c.anchor, g.countries[l.code]!.label);
+      }
     });
 
     test('names: white on a country with teachers, dark elsewhere', () {
