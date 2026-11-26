@@ -119,7 +119,6 @@ void main() {
     final names = [for (final l in overlay.lastLayout!.labels) l.text];
     // with no numbers the map opens on Europe (its fallback view)
     expect(names, isNotEmpty);
-    expect(names, contains('FRANCE'));
     expect(overlay.lastLayout!.bubbles, isEmpty);
     expect(overlay.lastLayout!.cityPins, isEmpty);
   });

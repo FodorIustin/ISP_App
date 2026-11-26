@@ -24,10 +24,10 @@ void main() {
     }
   });
 
-  test('sample imitates the server output: no city below 3, one restricted', () {
+  test('sample imitates the server output: every city with a teacher, one restricted', () {
     for (final s in sample.values) {
       for (final n in s.cities?.values ?? const <int>[]) {
-        expect(n, greaterThanOrEqualTo(3), reason: s.code);
+        expect(n, greaterThanOrEqualTo(1), reason: s.code);
       }
       if (s.teachers != null) {
         final inCities = (s.cities?.values ?? const <int>[]).fold(0, (a, b) => a + b);
@@ -38,5 +38,7 @@ void main() {
     expect(restricted, ['MN']);
     expect(sample['MN']!.online, isNull);
     expect(sample.values.any((s) => (s.teachers ?? 3) < 3), isTrue, reason: 'a 1–2 teacher country');
+    expect(sample.values.expand((s) => s.cities?.values ?? const <int>[]).any((n) => n < 3), isTrue,
+        reason: 'a city with fewer than 3 teachers (published since minCityCount is 1)');
   });
 }

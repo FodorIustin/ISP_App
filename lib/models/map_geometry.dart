@@ -66,8 +66,9 @@ class MapCountryShape {
   /// Its name on the map: Natural Earth's short NAME (China, USA, Bosnia, DR Congo).
   final String shortName;
 
-  /// Its label's tier: 0 giant, 1 large, 2 medium, 3 small. Decides from which zoom
-  /// step its name shows and its size (docs/world-map.md, "Map design spec (final)", B).
+  /// Its label's tier, by how big its largest polygon looks on our map: 0 the 7 largest,
+  /// 1 the next 15, 2 the next 30, 3 the rest, 4 very small. Decides from which zoom its
+  /// name shows and its size (docs/world-map.md, "Map design spec (final)", B).
   final int labelTier;
 
   final String code;
@@ -85,8 +86,8 @@ class MapCountryShape {
   /// Extent of the main landmass (France without French Guiana); used for fly-to.
   final Rect focus;
 
-  /// Where its bubble and name go: the middle of its main landmass (Natural Earth's
-  /// LABEL_X/LABEL_Y, or the centroid of its largest polygon).
+  /// Where its bubble and name go: the visual centre of its largest polygon (the point
+  /// farthest from its edges, computed by the map build).
   final Offset label;
 
   /// Simplified outline for zoomed-out views, and the precise one for zoomed-in

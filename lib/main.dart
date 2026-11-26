@@ -134,10 +134,12 @@ final _router = GoRouter(
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // the bundled Inter font (world map) asks for its licence to be shown with the app
+  // the bundled fonts (world map) ask for their licences to be shown with the app
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(
         ['Inter'], await rootBundle.loadString('assets/fonts/inter/OFL.txt'));
+    yield LicenseEntryWithLineBreaks(
+        ['Montserrat'], await rootBundle.loadString('assets/fonts/montserrat/OFL.txt'));
   });
   if (useEmulators) {
     // local emulators, debug builds only (docs/world-map.md)

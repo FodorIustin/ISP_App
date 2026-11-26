@@ -68,8 +68,8 @@ test.before(async () => {
   await fetch(`http://${FS}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
   await rtdb.ref().set(null);
   const users = {
-    // Romania: 3 in Bucharest, 2 in Cluj (below 3), 1 without city, 1 with a city
-    // id that does not exist (counts as no city)
+    // Romania: 3 in Bucharest, 2 in Cluj, 1 without city, 1 with a city id that does
+    // not exist (counts as no city)
     u1: { country: 'Romania', countryCode: 'RO', cityId: CITY.buc },
     u2: { country: 'Romania', countryCode: 'RO', cityId: CITY.buc },
     u3: { country: 'Romania', countryCode: 'RO', cityId: CITY.buc },
@@ -97,11 +97,11 @@ test.after(async () => {
   await admin.app().delete();
 });
 
-test('hourly recount: cities below 3 are folded into otherCities', async () => {
+test('hourly recount: every city with a teacher is listed (default minCityCount 1)', async () => {
   const r = await mapStore.recountTeachers(db, deps);
   assert.equal(r.users, 13);
   assert.deepEqual(await data('mapStats/RO'),
-    { teachers: 7, online: 0, cities: { [CITY.buc]: 3 }, otherCities: 4 });
+    { teachers: 7, online: 0, cities: { [CITY.buc]: 3, [CITY.cluj]: 2 }, otherCities: 2 });
   assert.deepEqual(await data('mapStats/KH'),
     { teachers: 4, online: 0, cities: { [CITY.pp]: 4 }, otherCities: 0 });
   assert.deepEqual(await data('mapStats/MN'),
@@ -112,7 +112,7 @@ test('hourly recount: cities below 3 are folded into otherCities', async () => {
   assert.equal((await mapStore.recountTeachers(db, deps)).changed, 0);
 });
 
-test('sensitive countries (config/mapPrivacy trigger): total only', async () => {
+test('sensitive countries, and a higher city threshold (config/mapPrivacy trigger)', async () => {
   await db.doc('config/mapPrivacy').set({ sensitiveCountries: ['MN', 'KH'], minCityCount: 3 });
   // onMapPrivacyWritten runs in the Functions emulator and republishes everything
   const mn = await waitFor('MN republished', async () => {
@@ -121,10 +121,11 @@ test('sensitive countries (config/mapPrivacy trigger): total only', async () => 
   });
   assert.deepEqual(mn, { teachersLabel: 'fewer_than_3' });
   assert.deepEqual(await data('mapStats/KH'), { teachers: 4 });
+  // raised to 3 by ISP: Cluj (2) folds into otherCities, without an app update
   assert.deepEqual(await data('mapStats/RO'),
     { teachers: 7, online: 0, cities: { [CITY.buc]: 3 }, otherCities: 4 });
   // back to normal for the next tests
-  await db.doc('config/mapPrivacy').set({ sensitiveCountries: [], minCityCount: 3 });
+  await db.doc('config/mapPrivacy').set({ sensitiveCountries: [], minCityCount: 1 });
   await waitFor('KH public again', async () => ((await data('mapStats/KH')) || {}).online === 0);
 });
 
@@ -157,7 +158,7 @@ test('a country just marked sensitive stays hidden when someone comes online', a
   // onPresenceChanged has already run (earlier tests), so a privacy list it kept in
   // memory would be the old one: it must use the list as it is now
   const ts = admin.database.ServerValue.TIMESTAMP;
-  await db.doc('config/mapPrivacy').set({ sensitiveCountries: ['KH'], minCityCount: 3 });
+  await db.doc('config/mapPrivacy').set({ sensitiveCountries: ['KH'], minCityCount: 1 });
   await waitFor('KH restricted', async () => {
     const d = await data('mapStats/KH');
     return d && d.online === undefined;
@@ -168,7 +169,7 @@ test('a country just marked sensitive stays hidden when someone comes online', a
   // back to normal for the next tests
   await rtdb.ref('status/k2').update({ 'connections/a': null, lastChanged: ts });
   await waitFor('k2 gone', async () => (await data('mapStatsPrivate/KH')).online === 0);
-  await db.doc('config/mapPrivacy').set({ sensitiveCountries: [], minCityCount: 3 });
+  await db.doc('config/mapPrivacy').set({ sensitiveCountries: [], minCityCount: 1 });
   await waitFor('KH public again', async () => (await data('mapStats/KH')).online === 0);
 });
 
@@ -196,7 +197,7 @@ test('nightly reconcile fixes a broken counter', async () => {
   const r = await mapStore.reconcileAll(db, deps);
   assert.equal(r.users, 13);
   assert.deepEqual(await data('mapStats/RO'),
-    { teachers: 7, online: 0, cities: { [CITY.buc]: 3 }, otherCities: 4 });
+    { teachers: 7, online: 0, cities: { [CITY.buc]: 3, [CITY.cluj]: 2 }, otherCities: 2 });
   assert.equal((await data('mapStatsPrivate/RO')).online, 0);
   assert.equal((await data('mapStats/KH')).online, 1, 'online recomputed from presence');
   assert.equal(await data('mapStats/ZZ'), null, 'empty country removed');

@@ -51,8 +51,9 @@ flutter:
     - assets/map/cities.json
     - assets/map/water.json
     - assets/map/region_lines.json
-    # Inter's licence, shown in the app's licence page (see main.dart)
+    # the fonts' licences, shown in the app's licence page (see main.dart)
     - assets/fonts/inter/OFL.txt
+    - assets/fonts/montserrat/OFL.txt
 
   # Inter (SIL Open Font License 1.1, assets/fonts/inter/OFL.txt), used by the world map
   fonts:
@@ -63,3 +64,11 @@ flutter:
           weight: 500
         - asset: assets/fonts/inter/Inter-SemiBold.ttf
           weight: 600
+    # Montserrat (SIL Open Font License 1.1, assets/fonts/montserrat/OFL.txt): country
+    # names on the world map
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/montserrat/Montserrat-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/montserrat/Montserrat-Bold.ttf
+          weight: 700

@@ -117,15 +117,18 @@ class WorldMapPalette {
 
   // ── Type ────────────────────────────────────────────────────────────────────
 
-  /// Bundled in assets/fonts/inter (SIL Open Font License).
+  /// Bundled in assets/fonts/inter (SIL Open Font License): everything but country names.
   static const font = 'Inter';
+
+  /// Bundled in assets/fonts/montserrat (SIL Open Font License): country names.
+  static const labelFont = 'Montserrat';
 
   /// A country name on the map: dark with a white halo, or white with a dark halo on a
   /// country with teachers.
   TextStyle mapName(double size, FontWeight weight,
           {required bool onActive, double letterSpacing = 0.2}) =>
       TextStyle(
-        fontFamily: font,
+        fontFamily: labelFont,
         color: onActive ? labelLight : labelDark,
         fontSize: size,
         fontWeight: weight,

@@ -81,11 +81,12 @@ class CountryStats {
   /// Teachers online now; null for restricted countries.
   final int? online;
 
-  /// cityId → teachers, only cities at or above the threshold; null for
-  /// restricted countries.
+  /// cityId → teachers, cities at or above the server's minCityCount (1 today: every
+  /// city with a teacher); null for restricted countries.
   final Map<String, int>? cities;
 
-  /// Teachers in smaller cities (or no city given), folded into one row.
+  /// Teachers with no city ("Other / prefer not to say"), and any in cities below the
+  /// server's minCityCount if ISP raises it: one row.
   final int otherCities;
 
   bool get isRestricted => cities == null;

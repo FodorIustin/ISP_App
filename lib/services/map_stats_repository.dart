@@ -31,9 +31,10 @@ class SampleMapStatsRepository implements MapStatsRepository {
         '1159149403': 6, // Iași
         '1159135835': 5, // Timișoara
         '1159135859': 3, // Brașov
+        '1159149397': 2, // Constanța
       },
-      // Constanța (2 teachers, below the threshold) + 2 in smaller places
-      otherCities: 4,
+      // "Other / prefer not to say"
+      otherCities: 2,
     ),
     CountryStats(
       code: 'BG',

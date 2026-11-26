@@ -285,17 +285,16 @@ class MapOverlay {
   /// The names now chosen (tests).
   List<LabelChoice> get labels => _labels;
 
-  /// The highest label tier shown at [scale]: giants from the world view, large from 2×,
-  /// medium from 4×, small from 6× (a little tolerance, so the world view itself counts).
+  /// From which zoom (× the world view) each label tier shows: the 7 largest on our map
+  /// from the world view, the next 15 from 2×, the next 30 from 3.5×, the rest from 5×,
+  /// very small countries from 7×.
+  static const List<double> tierFrom = [1, 2, 3.5, 5, 7];
+
+  /// The highest label tier shown at [scale] (a little tolerance, so the world view itself
+  /// counts).
   int maxTierAt(double scale) {
     final times = scale / worldScale * 1.02;
-    return times >= 6
-        ? 3
-        : times >= 4
-            ? 2
-            : times >= 2
-                ? 1
-                : 0;
+    return tierFrom.where((s) => times >= s).length - 1;
   }
 
   /// Whether [code]'s name may show at [scale] (it still needs room): its tier is reached,
@@ -309,16 +308,17 @@ class MapOverlay {
   /// The zoom steps at which names are decided again: the tiers' and the city pins'.
   int stepAt(double scale) {
     final times = scale / worldScale * 1.02;
-    return [1.0, 2.0, pinsFrom, 4.0, 6.0].where((s) => times >= s).length;
+    return {...tierFrom, pinsFrom}.where((s) => times >= s).length;
   }
 
-  /// Fixed size per country, Inter Medium: giants 15 pt capitals (spacing 1.5), large 13 pt
-  /// capitals (spacing 1), medium 12 pt, small 11 pt.
-  static (double size, bool upper, double spacing) labelStyleOf(int tier) => switch (tier) {
-        0 => (15, true, 1.5),
-        1 => (13, true, 1),
-        2 => (12, false, 0.2),
-        _ => (11, false, 0.2),
+  /// Fixed size per country, Montserrat: giants Bold 16 pt capitals (spacing 2), large Bold
+  /// 13 pt capitals (spacing 1.2), medium SemiBold 12 pt, small SemiBold 11 pt.
+  static (double size, bool upper, double spacing, FontWeight weight) labelStyleOf(int tier) =>
+      switch (tier) {
+        0 => (16, true, 2, FontWeight.w700),
+        1 => (13, true, 1.2, FontWeight.w700),
+        2 => (12, false, 0.2, FontWeight.w600),
+        _ => (11, false, 0.2, FontWeight.w600),
       };
 
   /// Chooses the names to show for camera [m], in priority order (selected, tier,
@@ -353,10 +353,10 @@ class MapOverlay {
     for (final c in order) {
       final anchor = MapCamera.toScreen(m, c.label);
       if (!visible.inflate(200).contains(anchor)) continue;
-      final (size, upper, spacing) = labelStyleOf(c.labelTier);
+      final (size, upper, spacing, weight) = labelStyleOf(c.labelTier);
       final text = upper ? c.shortName.toUpperCase() : c.shortName;
       final measured =
-          this.text(text, palette.mapName(size, FontWeight.w500, onActive: false, letterSpacing: spacing));
+          this.text(text, palette.mapName(size, weight, onActive: false, letterSpacing: spacing));
       final bubble = bubbleOf[c.code];
       // centred on the point, or hanging just below the country's own bubble there
       final offset = Offset(-measured.width / 2,
@@ -369,7 +369,7 @@ class MapOverlay {
       final under = _countryAt(MapCamera.toMap(m, box.center));
       final onActive = under != null && _active.contains(under);
       final painter = this.text(text,
-          palette.mapName(size, FontWeight.w500, onActive: onActive, letterSpacing: spacing));
+          palette.mapName(size, weight, onActive: onActive, letterSpacing: spacing));
       taken.add(box);
       chosen.add(LabelChoice(code: c.code, text: text, painter: painter, anchor: c.label, offset: offset));
     }

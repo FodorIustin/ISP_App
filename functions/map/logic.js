@@ -2,7 +2,9 @@
 // the app receives mapStats/{code} already filtered and never filters anything itself.
 'use strict';
 
-const DEFAULT_PRIVACY = Object.freeze({ sensitiveCountries: [], minCityCount: 3 });
+// minCityCount 1: every city with a teacher is listed (raise it in config/mapPrivacy
+// without an app update); sensitive countries never list cities, whatever it is
+const DEFAULT_PRIVACY = Object.freeze({ sensitiveCountries: [], minCityCount: 1 });
 
 /** config/mapPrivacy → { sensitive: Set, minCityCount }, with safe defaults. */
 function normalisePrivacy(raw) {
@@ -103,8 +105,9 @@ function countOnline(presenceDocs) {
 /**
  * Private counters of one country → the public mapStats/{code} fields, or null
  * when nothing may be shown (no teachers). The privacy rules:
- *  - a city is listed only with at least minCityCount teachers; the rest (and
- *    teachers with no city) are folded into otherCities;
+ *  - a city is listed only with at least minCityCount teachers (default 1: every
+ *    city); the rest (and teachers with no city, "Other / prefer not to say") are
+ *    folded into otherCities;
  *  - a sensitive country shows only its total ("fewer_than_3" below 3): no
  *    online count, no cities, no otherCities.
  * The public document never says that a country is sensitive.

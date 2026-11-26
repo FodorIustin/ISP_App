@@ -14,11 +14,11 @@ const privacy = (sensitive = [], minCityCount = 3) =>
 
 test('privacy config: defaults and bad values', () => {
   const d = L.normalisePrivacy(null);
-  assert.equal(d.minCityCount, 3);
+  assert.equal(d.minCityCount, 1, 'every city with a teacher is listed');
   assert.equal(d.sensitive.size, 0);
   const odd = L.normalisePrivacy({ sensitiveCountries: ['mn', 4], minCityCount: 0 });
   assert.deepEqual([...odd.sensitive], ['MN']);
-  assert.equal(odd.minCityCount, 3);
+  assert.equal(odd.minCityCount, 1);
 });
 
 test('online = at least one connection (one per device)', () => {
@@ -63,7 +63,16 @@ test('counting teachers and online', () => {
   assert.deepEqual(Object.fromEntries(o), { RO: 1, KH: 1 });
 });
 
-test('public: cities below the threshold are folded into otherCities', () => {
+test('public, default: every city with a teacher is listed; otherCities = no city', () => {
+  const pub = L.derivePublic('RO',
+    { teachers: 11, online: 0, cities: { buc: 5, cluj: 3, iasi: 2 } }, L.normalisePrivacy(null));
+  assert.deepEqual(pub, { teachers: 11, online: 0, cities: { buc: 5, cluj: 3, iasi: 2 }, otherCities: 1 });
+  // a sensitive country still lists no cities
+  assert.deepEqual(L.derivePublic('MN', { teachers: 4, online: 1, cities: { ulan: 4 } },
+    L.normalisePrivacy({ sensitiveCountries: ['MN'] })), { teachers: 4 });
+});
+
+test('public: a higher threshold (config/mapPrivacy) folds smaller cities into otherCities', () => {
   const pub = L.derivePublic('RO', { teachers: 10, online: 2, cities: { buc: 5, cluj: 3, iasi: 2 } }, privacy());
   assert.deepEqual(pub, { teachers: 10, online: 2, cities: { buc: 5, cluj: 3 }, otherCities: 2 });
   const strict = L.derivePublic('RO', { teachers: 10, online: 2, cities: { buc: 5, cluj: 3 } }, privacy([], 4));

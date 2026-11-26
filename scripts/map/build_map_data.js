@@ -17,11 +17,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mapshaper from 'mapshaper';
-import { geoArea } from 'd3-geo';
 import { geoMillerRaw } from 'd3-geo-projection';
 import { REGIONS, buildRegions } from './regions.mjs';
 import { WATER, buildWater } from './water.mjs';
 import { neighbours, shades } from './shades.mjs';
+import { polylabel } from './polylabel.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -58,10 +58,10 @@ const CITY = { minPop: 100000, minPerCountry: 15, maxPerCountry: 80 };
 const KEEP_IN_GREY = new Map([['1159151209', 'Nicosia (CY)']]);
 const REPORT_CITY_COUNTS = ['RO', 'BG', 'AL', 'UA', 'KH'];
 
-// Country labels (docs/world-map.md, "Map design spec (final)", B). Tier 0 giants,
-// 1 large, 2 medium, 3 small: from Natural Earth's MIN_LABEL; giants also need the land
-// area, since MIN_LABEL alone puts the UK or Kenya with Russia.
-const LABEL_TIERS = { giantMinLabel: 2.7, giantKm2: 2.5e6, largeMinLabel: 2.7, mediumMinLabel: 4 };
+// Country labels (docs/world-map.md, "Map design spec (final)", B): tiers by how big the
+// largest polygon looks on OUR map (projected area): 0 = the 7 largest, 1 = the next 15,
+// 2 = the next 30, 3 = the rest, 4 = very small (below verySmall map units²).
+const LABEL_TIERS = { counts: [7, 15, 30], verySmall: 150 };
 // Natural Earth NAME, made shorter where it is still long (labels only)
 const SHORT_NAMES = { US: 'USA', BA: 'Bosnia', MK: 'N. Macedonia', CD: 'DR Congo' };
 
@@ -251,24 +251,42 @@ function labelPoint(props, polys, q) {
   return [r1(cx / (3 * a) / q), r1(cy / (3 * a) / q)];
 }
 
-/** Land area in km² (all its polygons). */
-function areaKm2(polys) {
-  const R = 6371;
-  let sr = 0;
+/** The largest polygon on our map (projected): its rings (outer first) and its area. */
+function largestPolygon(polys, q) {
+  let best = null;
   for (const poly of polys) {
-    const a = geoArea({ type: 'Polygon', coordinates: poly });
-    sr += a > 2 * Math.PI ? 4 * Math.PI - a : a; // either winding order
+    const outer = quantRing(poly[0], q);
+    if (!outer) continue; // smaller than one grid step
+    const rings = [outer, ...poly.slice(1).map((r) => quantRing(r, q)).filter(Boolean)];
+    const area = ringArea(outer) / (q * q);
+    if (!best || area > best.area) best = { rings, area };
   }
-  return sr * R * R;
+  return best;
 }
 
-function labelTier(props, polys) {
-  const min = props.MIN_LABEL ?? 10;
-  const t = LABEL_TIERS;
-  if (min <= t.giantMinLabel && areaKm2(polys) >= t.giantKm2) return 0;
-  if (min <= t.largeMinLabel) return 1;
-  if (min <= t.mediumMinLabel) return 2;
-  return 3;
+/** Where the name goes: the pole of inaccessibility of the largest polygon (the point
+ *  inside it farthest from its edges), in map units. */
+function labelAt(props, polys, q) {
+  const main = largestPolygon(polys, q);
+  if (!main) return labelPoint(props, polys, q);
+  const [x, y] = polylabel(main.rings, q); // precision: 1 map unit (q grid steps)
+  return [r1(x / q), r1(y / q)];
+}
+
+/** Tiers by projected area of the largest polygon: rank → tier. */
+function labelTiers(areas) {
+  const { counts, verySmall } = LABEL_TIERS;
+  const ranked = [...areas].sort((a, b) => b[1] - a[1]);
+  const tiers = new Map();
+  ranked.forEach(([code, area], i) => {
+    let tier = 3;
+    if (i < counts[0]) tier = 0;
+    else if (i < counts[0] + counts[1]) tier = 1;
+    else if (i < counts[0] + counts[1] + counts[2]) tier = 2;
+    else if (area < verySmall) tier = 4;
+    tiers.set(code, tier);
+  });
+  return tiers;
 }
 
 function translatedNames(props) {
@@ -398,9 +416,9 @@ async function main() {
           names: translatedNames(props),
           bbox: bboxToUnits(bboxOf(rings), q),
           focus: bboxToUnits(focusBbox(polys, q), q),
-          label: labelPoint(props, polys, q),
+          label: labelAt(props, polys, q),
           short: SHORT_NAMES[code] ?? props.NAME,
-          labelTier: labelTier(props, polys),
+          mainArea: largestPolygon(polys, q)?.area ?? 0,
         };
       }
     }
@@ -434,6 +452,13 @@ async function main() {
   for (const [code, n] of regionCounts) meta[code].regions = n;
 
   await buildWater({ srcDir: SRC, outFile: path.join(OUT, 'water.json'), project, log, clip: [LAT_MIN, LAT_MAX] });
+
+  // label tiers, by the largest polygon's area on our map
+  const tierOf = labelTiers(worldCodes.map((c) => [c, meta[c].mainArea]));
+  for (const code of worldCodes) {
+    meta[code].labelTier = tierOf.get(code);
+    delete meta[code].mainArea;
+  }
 
   // a shade per country, so neighbours without teachers stand apart (shades.mjs)
   const adj = neighbours(outputs.detail.countries);
@@ -484,9 +509,14 @@ async function main() {
   }
 
   const byShade = [0, 1, 2, 3].map((s) => worldCodes.filter((c) => shade.get(c) === s));
-  const tiers = [0, 1, 2, 3].map((t) => worldCodes.filter((c) => meta[c].labelTier === t));
-  log(`\nLabel tiers (giant / large / medium / small): ${tiers.map((l) => l.length).join(' / ')}`);
-  log(`  giants: ${tiers[0].map((c) => meta[c].short).join(', ')}`);
+  const tiers = [0, 1, 2, 3, 4].map((t) => worldCodes.filter((c) => meta[c].labelTier === t));
+  log(`\nLabel tiers (7 largest / next 15 / next 30 / rest / very small): ${tiers.map((l) => l.length).join(' / ')}`);
+  for (const t of [0, 1]) log(`  tier ${t + 1}: ${tiers[t].map((c) => meta[c].short).join(', ')}`);
+  log(`  very small: ${tiers[4].map((c) => c).join(' ')}`);
+  for (const c of ['RU', 'US', 'CA', 'CN']) {
+    const [x, y] = meta[c].label;
+    log(`  ${c} label at ${x}, ${y}`);
+  }
 
   log(`\nShades (countries without teachers): ${byShade.map((l) => l.length).join(' / ')}`);
   log(`  fourth shade, where three can't keep neighbours apart: ${byShade[3].join(' ') || 'none'}`);

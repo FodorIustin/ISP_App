@@ -233,19 +233,20 @@ void main() {
       }
     });
 
-    const giants = {
-      'RUSSIA', 'CHINA', 'USA', 'CANADA', 'BRAZIL', 'AUSTRALIA', 'INDIA', 'KAZAKHSTAN',
-      'ARGENTINA',
-    };
+    // the 7 largest on our map
+    const giants = {'RUSSIA', 'CANADA', 'GREENLAND', 'USA', 'CHINA', 'BRAZIL', 'AUSTRALIA'};
     Matrix4 at(String code, double times) =>
         MapCamera.centreOn(g.countries[code]!.label, minScale * times, screen);
 
-    test('world view: only the giants; more names at 2×, 4×, 6×', () {
+    test('world view: only the 7 largest; more names at 2×, 3.5×, 5×, 7×', () {
       final none = overlayOf(const {});
       final atWorld = names(layout(none, world));
       expect(atWorld, isNotEmpty);
       expect(giants, containsAll(atWorld));
       expect(atWorld, containsAll(['RUSSIA', 'CHINA', 'CANADA']));
+      expect(atWorld, isNot(contains('KAZAKHSTAN')));
+      expect({for (final c in g.countries.values) if (c.labelTier == 0) c.shortName.toUpperCase()},
+          giants);
 
       // the tiers shown at each zoom (× the world view): giants 0, large 1, medium 2, small 3
       Set<int> tiers(String code, double times) => {
@@ -254,22 +255,26 @@ void main() {
       for (final code in ['DE', 'RO', 'US', 'BR', 'IN', 'NG']) {
         expect(tiers(code, 1.6).every((t) => t <= 0), isTrue, reason: '$code 1.6×');
         expect(tiers(code, 3).every((t) => t <= 1), isTrue, reason: '$code 3×');
-        expect(tiers(code, 5).every((t) => t <= 2), isTrue, reason: '$code 5×');
+        expect(tiers(code, 4.5).every((t) => t <= 2), isTrue, reason: '$code 4.5×');
+        expect(tiers(code, 6).every((t) => t <= 3), isTrue, reason: '$code 6×');
       }
-      expect(tiers('DE', 2.2), contains(1));
-      expect(tiers('RO', 4.5), contains(2));
-      expect(tiers('RO', 7), contains(3));
+      expect(tiers('DZ', 2.2), contains(1));
+      expect(tiers('DE', 4), contains(2));
+      expect(tiers('RO', 6), contains(3));
+      expect(tiers('LU', 9), contains(4));
     });
 
     test('countries with teachers one step earlier; the selected country always', () {
-      // Romania is medium (from 4×); with teachers, from 2×
-      expect(g.countries['RO']!.labelTier, 2);
+      // Romania: from its tier's zoom; with teachers, from the tier before's
+      final t = g.countries['RO']!.labelTier;
+      expect(t, greaterThan(1));
+      final from = MapOverlay.tierFrom;
       final ro = overlayOf({'RO': country('RO', 5)});
       final none = overlayOf(const {});
-      expect(ro.labelEligible('RO', minScale * 2.2, null), isTrue);
-      expect(none.labelEligible('RO', minScale * 2.2, null), isFalse);
-      expect(none.labelEligible('RO', minScale * 4.2, null), isTrue);
-      expect(ro.labelEligible('RO', minScale * 1.5, null), isFalse);
+      expect(none.labelEligible('RO', minScale * from[t], null), isTrue);
+      expect(none.labelEligible('RO', minScale * from[t] * 0.9, null), isFalse);
+      expect(ro.labelEligible('RO', minScale * from[t - 1], null), isTrue);
+      expect(ro.labelEligible('RO', minScale * from[t - 1] * 0.9, null), isFalse);
       // a small country, selected at world view
       expect(none.labelEligible('MD', minScale, 'MD'), isTrue);
       expect(none.labelEligible('MD', minScale, null), isFalse);
@@ -277,23 +282,24 @@ void main() {
           contains('Moldova'));
     });
 
-    test('short names; fixed size per country, Inter Medium', () {
+    test('short names; fixed size per country, Montserrat', () {
       final none = overlayOf(const {});
       final l = layout(none, world);
       TextStyle styleOf(String text, MapOverlayLayout l) =>
           (l.labels.firstWhere((x) => x.text == text).painter.text! as TextSpan).style!;
       final russia = styleOf('RUSSIA', l);
       expect([russia.fontSize, russia.letterSpacing, russia.fontWeight, russia.fontFamily],
-          [15, 1.5, FontWeight.w500, 'Inter']);
+          [16, 2, FontWeight.w700, 'Montserrat']);
       expect(names(l), isNot(contains("PEOPLE'S REPUBLIC OF CHINA")));
       // the same size however far in
-      expect(styleOf('RUSSIA', layout(none, at('RU', 3))).fontSize, 15);
-      final de = styleOf('GERMANY', layout(none, at('DE', 8)));
-      expect([de.fontSize, de.letterSpacing], [13, 1]);
-      expect(styleOf('Romania', layout(none, at('RO', 8))).fontSize, 12);
-      expect(styleOf('Romania', layout(none, at('RO', 20))).fontSize, 12);
-      expect(g.countries['MD']!.labelTier, 3);
-      expect(styleOf('Moldova', layout(none, at('MD', 12))).fontSize, 11);
+      expect(styleOf('RUSSIA', layout(none, at('RU', 3))).fontSize, 16);
+      final dz = styleOf('ALGERIA', layout(none, at('DZ', 3)));
+      expect([dz.fontSize, dz.letterSpacing, dz.fontWeight], [13, 1.2, FontWeight.w700]);
+      final medium = g.countries.values.firstWhere((c) => c.labelTier == 2 && c.code == 'DE');
+      final de = styleOf(medium.shortName, layout(none, at('DE', 5)));
+      expect([de.fontSize, de.fontWeight], [12, FontWeight.w600]);
+      expect(styleOf('Romania', layout(none, at('RO', 8))).fontSize, 11);
+      expect(styleOf('Romania', layout(none, at('RO', 20))).fontSize, 11, reason: 'never grows');
       for (final (code, short) in [
         ('US', 'USA'), ('CN', 'China'), ('BA', 'Bosnia'), ('MK', 'N. Macedonia'),
         ('CD', 'DR Congo'), ('CZ', 'Czechia'),
@@ -350,8 +356,8 @@ void main() {
           expect(pins.map((c) => c.city.id).toSet(), published);
         }
       }
-      // Constanța has 2 teachers: the server folds it into "other cities", so no pin
-      expect(overlay.cityPins.map((c) => c.city.name), isNot(contains('Constanța')));
+      // every published city has a pin, even with 1 or 2 teachers (Constanța: 2)
+      expect(overlay.cityPins.map((c) => c.city.name), contains('Constanța'));
       // a restricted country publishes no cities: no pins
       expect(overlay.cityPins.where((c) => c.code == 'MN'), isEmpty);
       // the selected country's pins show a little earlier (it is zoomed to)

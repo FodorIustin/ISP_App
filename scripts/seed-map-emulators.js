@@ -40,9 +40,10 @@ const TIRANA = '1159151117';
 const WARSAW = '1159151299';
 
 // [login, name, country, code, city]
-// Published cities (≥ 3 teachers, so they get a push pin): Bucharest, Cluj-Napoca, Iași,
-// Sofia, Warsaw. Timișoara has 2: below the threshold, it must get no pin and counts
-// under "Other cities".
+// Every city with a teacher is published (minCityCount 1) and gets a push pin: Bucharest,
+// Cluj-Napoca, Iași (3 each), Timișoara (2), Sofia, Warsaw, Tirana. "Other cities" counts
+// only teachers without a city ("Other / prefer not to say"). Mongolia (sensitive):
+// never cities.
 const USERS = [
   ['ana', 'Test Ana', 'Romania', 'RO', BUCHAREST], // account A
   ['ben', 'Test Ben', 'Romania', 'RO', CLUJ], //      account B
@@ -53,7 +54,7 @@ const USERS = [
   ['ro7', 'Test Twenty', 'Romania', 'RO', IASI],
   ['ro8', 'Test Twenty-One', 'Romania', 'RO', IASI],
   ['ro9', 'Test Twenty-Two', 'Romania', 'RO', IASI],
-  ['ro10', 'Test Twenty-Three', 'Romania', 'RO', TIMISOARA], // Timișoara: 2
+  ['ro10', 'Test Twenty-Three', 'Romania', 'RO', TIMISOARA], // Timișoara: 2, still a pin
   ['ro11', 'Test Twenty-Four', 'Romania', 'RO', TIMISOARA],
   ['ro12', 'Test Twenty-Five', 'Romania', 'RO', null],
   ['bg1', 'Test Six', 'Bulgaria', 'BG', SOFIA],
@@ -74,7 +75,7 @@ const USERS = [
   ['mn1', 'Test Eleven', 'Mongolia', 'MN', null],
   ['mn2', 'Test Twelve', 'Mongolia', 'MN', null],
 ];
-const PRIVACY = { sensitiveCountries: ['MN'], minCityCount: 3 };
+const PRIVACY = { sensitiveCountries: ['MN'], minCityCount: 1 };
 const ONLINE = ['bg1', 'hu1', 'ro7', 'mn1']; // always online; Mongolia's must not show
 
 async function main() {

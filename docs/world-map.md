@@ -16,7 +16,8 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done |
 | 9 | Palette "Evening Mediterranean", Inter, sheet and legend polish | done |
 | 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done |
-| 11 | Final spec: region line mesh, label tiers and anchors (see "Map design spec (final)") | done (for review) |
+| 11 | Final spec: region line mesh, label tiers and anchors (see "Map design spec (final)") | done |
+| 12 | Labels at the visual centre, Montserrat, tiers by map area; a pin for every city | done (for review) |
 
 ## Before release
 
@@ -102,9 +103,10 @@ Orange or Teal on the map, sheet, legend or summary; a test checks it).
 - Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
   to 60% (the sea laid over it at 40%).
 - Online now: a pulsing `#22C55E` ring. As text on white, green is `#15803D` (5.0:1).
-- Font: Inter (SIL Open Font License), bundled in `assets/fonts/inter/` (Regular, Medium,
-  SemiBold; no package). Its licence is registered in `main.dart`, so it appears on the
-  app's licences page.
+- Fonts: Inter (SIL Open Font License), bundled in `assets/fonts/inter/` (Regular, Medium,
+  SemiBold), for everything but country names, which are in Montserrat (same licence,
+  `assets/fonts/montserrat/`, SemiBold and Bold). No package. Both licences are
+  registered in `main.dart`, so they appear on the app's licences page.
 
 Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth 1:50m) are only
 drawn, never tapped; rivers from a little above world zoom.
@@ -119,8 +121,8 @@ drawn, never tapped; rivers from a little above world zoom.
   shows its number).
 - **City push pin** (`lib/widgets/push_pin.dart`): a thumbtack drawn by the app, 36 pt
   tall at any zoom, the needle's tip exactly on the city. From 3.5× the world view
-  (`MapOverlay.pinsFrom`; the selected country's from 1.5×). Only cities the server
-  published (≥ 3 teachers); restricted countries publish none. Next to the head, a white
+  (`MapOverlay.pinsFrom`; the selected country's from 1.5×). Every city the server
+  published: see "Map design spec (final)", C. Next to the head, a white
   pill with the name and the number. Touch area 44×44 around the whole pin; a tap selects
   the country and highlights the city in the sheet.
 - **Names**: see "Map design spec (final)", B.
@@ -155,41 +157,56 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
 
 ### B. Country labels
 
-1. Anchor: each label sits at ONE fixed geographic point per country (Natural Earth
-   LABEL_X / LABEL_Y, precomputed in the build script). It stays glued to that point while
-   panning and zooming; its position is never recomputed from the visible area, never
-   shifted to fit the screen.
-2. Which labels show, by Natural Earth's MIN_LABEL per country (`labelTier` in
-   `world.json`, computed by the build), mapped to zoom steps (× the world view, the zoom
-   at which the whole world fits the screen):
-    - opening world view (1×): only the giants, when on screen (Russia, China, USA, Canada,
-     Brazil, Australia, India, Kazakhstan);
-   - about 2×: large countries appear;
-   - about 4×: medium;
-   - about 6× and beyond: small.
-   - Countries with ISP teachers may appear one step earlier; the selected country always
-     shows.
+1. Anchor: each label sits at ONE fixed point per country, its visual centre: the "pole
+   of inaccessibility" (the point inside the shape farthest from its edges) of its
+   LARGEST polygon, in our projected map coordinates, computed by the build script
+   (`scripts/map/polylabel.mjs`, written for this, no package). RUSSIA sits in the middle
+   of Siberia, USA in the middle of the lower 48, CANADA and CHINA centred. The label stays
+   glued to that point while panning and zooming; its position is never recomputed from
+   the visible area, never shifted to fit the screen.
+2. Which labels show: tiers by visible surface on OUR map (projected area of the largest
+   polygon), not by real area (`labelTier` in `world.json`), by zoom (× the world view,
+   the zoom at which the whole world fits the screen):
+   - tier 1, from full zoom-out: only the 7 largest on our map (Russia, Canada, Greenland,
+     USA, China, Brazil, Australia), only when on screen. Nothing else at full zoom-out;
+   - tier 2 (the next 15 by projected area): from ~2×;
+   - tier 3 (the next 30): from ~3.5×;
+   - tier 4 (the rest): from ~5×; very small countries from ~7×.
+   - The selected country always shows its name; countries with ISP teachers come at most
+     one tier earlier.
 3. No flicker: which labels are visible is decided only when the zoom crosses one of those
    steps or when a gesture ends, never on every frame while panning. Fade in/out ~150 ms.
    If two labels would overlap, the lower-priority one is hidden (decided at those same
    moments). A label that would be cut off at the screen edge is hidden rather than moved.
 4. Short names: Natural Earth NAME, not NAME_LONG/FORMAL: China (not "People's Republic of
    China"), USA, Bosnia, N. Macedonia, DR Congo, Czechia, etc.
-5. Style, with a fixed size per country (labels don't grow with zoom), Inter Medium:
-   - giants 15 pt UPPERCASE, letter-spacing ~1.5;
-   - large 13 pt UPPERCASE, letter-spacing ~1;
-   - medium 12 pt and small 11 pt in normal case.
+5. Font: country labels in Montserrat (SIL Open Font License), bundled in
+   `assets/fonts/montserrat/` (no package); everything else stays Inter. A fixed size per
+   country (labels don't grow with zoom):
+   - tier 1 (giants): Montserrat Bold, 16 pt, UPPERCASE, letter-spacing ~2;
+   - tier 2 (large): Montserrat Bold, 13 pt, UPPERCASE, letter-spacing ~1.2;
+   - tier 3 (medium): Montserrat SemiBold, 12 pt, normal case;
+   - tier 4 (small, and very small): Montserrat SemiBold, 11 pt, normal case.
    Colour `#1B2A44` with a thin white halo on light land; white with a thin dark halo on
    `#2F5596`.
 
+### C. City pins
+
+1. A push pin for every city with at least 1 teacher, when zoomed in (from 3.5×; the
+   selected country's from 1.5×).
+2. The server decides which cities are published: `minCityCount` in `config/mapPrivacy`,
+   1 by default (`functions/map/logic.js`). ISP can raise it later without an app update.
+3. Sensitive countries NEVER get city pins or city lists, whatever `minCityCount` is.
+4. "Other cities" counts only teachers who chose "Other / prefer not to say" (and, if
+   ISP raises `minCityCount`, those in smaller cities).
+
 ### How it is implemented
 
-- **Tiers** (`labelTier`, build script): Natural Earth's MIN_LABEL alone doesn't give the
-  giant set (the UK, Germany, Kenya… are 1.7 too, Kazakhstan 2.7), so: giant = MIN_LABEL
-  ≤ 2.7 and land area ≥ 2.5 million km² (Russia, Canada, USA, China, Brazil, Australia,
-  India, Kazakhstan, and Argentina, which is as big as Kazakhstan); large = MIN_LABEL ≤ 2.7;
-  medium = MIN_LABEL ≤ 4; small = the rest. Steps: giants from 1×, large from 2×, medium
-  from 4×, small from 6×.
+- **Tiers** (`labelTier` 0–4 in `world.json`, build script `LABEL_TIERS`): countries
+  ranked by the projected area of their largest polygon: the first 7 → 0, the next 15 →
+  1, the next 30 → 2, the rest → 3, or 4 when that polygon is under 150 map units² (78
+  very small countries: Luxembourg, Malta, Singapore…). Steps
+  (`MapOverlay.tierFrom`): 1×, 2×, 3.5×, 5×, 7×.
 - **Short names** (`short` in `world.json`): Natural Earth NAME, with a few shorter
   forms: USA, Bosnia, N. Macedonia, DR Congo (`SHORT_NAMES` in the build script). Labels
   only; the sheet and the search keep the full English name.
@@ -248,7 +265,7 @@ as the first option); saving without changing it keeps `country` and `countryCod
 | `presence/{uid}` | server only | `online`, `lastChanged`, `countryCode` (the country counted when the user came online) |
 | `mapStatsPrivate/{code}` | server only | `teachers`, `online`, `cities: {cityId: n}` (raw), `publicSig` |
 | `mapStats/{code}` | signed-in users | what the privacy rules allow (below), `updatedAt` |
-| `config/mapPrivacy` | server only | `sensitiveCountries: []`, `minCityCount: 3` (defaults if missing) |
+| `config/mapPrivacy` | server only | `sensitiveCountries: []`, `minCityCount: 1` (defaults if missing) |
 
 Rules: `firestore.rules` (the `config/*` wildcard excludes `mapPrivacy`, because Firestore
 has no "deny" that beats an "allow"), `database.rules.json`. TODO: `mapStats` readable
@@ -258,8 +275,10 @@ only by approved users once approval exists.
 
 `functions/map/logic.js` (`derivePublic`), unit-tested in `functions/test/map_logic.test.js`:
 
-- a city is listed only with at least `minCityCount` teachers; the rest, and teachers
-  with no city, are one `otherCities` number;
+- a city is listed only with at least `minCityCount` teachers (1 by default: every city
+  with a teacher; ISP can raise it in `config/mapPrivacy`); teachers with no city ("Other
+  / prefer not to say"), and any in cities below a raised threshold, are one
+  `otherCities` number;
 - a sensitive country shows only `teachers`, or `teachersLabel: "fewer_than_3"` below 3:
   no `online`, no `cities`, no `otherCities`. The public document never says that a
   country is sensitive (the list itself may be sensitive);
