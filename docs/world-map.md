@@ -4,56 +4,228 @@ An illustrated, interactive map of where the ISP teacher movement is active, dra
 the app itself (no Google Maps, no tiles, no network map provider). Route `/world-map`,
 entry card on the home screen under Documents. Branch `feature/world-map`.
 
-| Phase | What | Status |
+**Status: design approved, built and tested on the emulators; not deployed.** How to
+deploy: [`docs/deploy-world-map.md`](deploy-world-map.md). What is still open before real
+users get it: [Before release](#before-release).
+
+Contents: [Map design spec (final)](#map-design-spec-final) ·
+[How it is built](#how-it-is-built) · [Data model](#data-model) ·
+[Privacy rules](#privacy-rules-enforced-only-on-the-server) ·
+[How "online now" works](#how-online-now-works) ·
+[Regenerating the map assets](#regenerating-the-map-assets) ·
+[Reviewing it in emulator mode](#reviewing-it-in-emulator-mode) · [Tests](#tests) ·
+[Before release](#before-release) · [Performance check on the iPhone](#performance-check-on-the-iphone)
+
+## Map design spec (final)
+
+Approved by the project owner. Every colour, stroke and font of the map screen is in one
+file, `lib/widgets/world_map_palette.dart` (`WorldMapPalette.clearSky`). This screen uses
+**no ISP brand colours** (no Gold, Orange or Teal on the map, sheet, legend or summary; a
+test checks it).
+
+### Colours and look ("Clear sky")
+
+- Sea and lakes `#D6E6F5`.
+- Countries **without** teachers: close shades `#89A6CC`, `#92ADD1`, `#809FC8`, so
+  neighbours stand apart; a fourth, `#7998C4`, only where three can't (18 of 236
+  countries; three shades are not enough for the world: 11 groups of four countries all
+  touch each other, e.g. Belgium, Germany, France, Luxembourg). Shade per country computed
+  by the build (`scripts/map/shades.mjs`); a test recomputes the neighbours and checks no
+  two share a shade.
+- **Every** country **with** teachers: `#2F5596`, whatever the number (the number is on its
+  bubble). It stands out from the land at 2.5–3.2:1.
+- Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
+  to 60%.
+- Online now: a pulsing ring `#22C55E`; as text on white, green is `#15803D` (5.0:1).
+- Chrome (summary chip, legend, sheet): white, text `#1B2433`, numbers `#2F5596`.
+- Fonts (bundled, SIL Open Font License, no package; both licences on the app's licences
+  page via `main.dart`): Inter (`assets/fonts/inter/`) for everything except country
+  names, which are Montserrat (`assets/fonts/montserrat/`).
+- Legend: Ocean, No ISP teachers, ISP teachers, Online now, push pin "City with ISP
+  teachers", and ⓘ ("Illustrative map — borders are not authoritative").
+
+### A. Borders
+
+1. Country borders: always, white ~80%, ~0.8 px at any zoom.
+2. Region borders (Admin 1: states, provinces, counties; Romania: 41 counties +
+   Bucharest), for every country, no names. A tap on a region selects its country.
+3. Built offline as one mesh of **interior** region boundaries only (no coastlines, no
+   country borders), at two detail levels (`assets/map/region_lines.json`).
+4. Strength by zoom: world view white ~30%, ~0.4 px → ~55%, ~0.6 px zoomed into a country.
+5. Density: a region's border is drawn only once that region is at least ~50 px across on
+   screen (the smaller of the two regions a line separates; "across" = the diagonal of its
+   box). So small regions (North Macedonia, Slovenia, Latvia, Moldova…) never turn into a
+   dense mesh, while large ones show early: the biggest Russian regions at the world view,
+   most US states from about 10× the world view, Romania's counties when Romania is
+   selected (87 of 102 lines; Bucharest/Ilfov a little later).
+6. Panning and zooming must stay smooth with all lines drawn (to be confirmed on a real
+   iPhone: [Before release](#before-release)).
+
+### B. Country names
+
+1. **Anchor**: one fixed point per country, its visual centre: the point inside its largest
+   polygon farthest from the edges (pole of inaccessibility, in our projected map
+   coordinates; `scripts/map/polylabel.mjs`, no package). Russia in Siberia, the USA in the
+   lower 48. The name stays glued to that point while panning and zooming; it is never
+   moved to fit the screen.
+2. **Which names show**:
+   - at the view the map opens with (it fits the countries with teachers), and at any
+     zoom-out from it, only these, when on screen (`MapOverlay.openingNames`): Russia,
+     Canada, USA, Greenland, Brazil, Australia, China, India, Kazakhstan, Algeria, Sudan,
+     South Africa, Saudi Arabia, Iran, Argentina, Mexico, Indonesia. Never DR Congo or Mali
+     there;
+   - after zooming in from the opening view, any country whose main landmass is at least
+     ~18% of the screen width;
+   - the selected country always.
+3. **No flicker**: which names show, and their size, is decided only when the zoom crosses a
+   step (every quarter octave from the opening zoom, and where city pins appear) or when the
+   map comes to rest; never per frame while panning. Fade in/out ~150 ms. Of two names
+   that would overlap, the lower-priority one hides (priority: selected, the opening names,
+   then by width on screen). A name that would be cut off at the screen edge hides; it is
+   never moved.
+4. **Short names**: Natural Earth NAME, a few shorter still: China, USA, Bosnia,
+   N. Macedonia, DR Congo, Czechia… (labels only; the sheet and search keep the full name).
+5. **Size by width on screen** (of the main landmass), in steps:
+   - 18–30% of the screen width: Montserrat SemiBold 12 pt, normal case;
+   - 30–45%: Montserrat Bold 14 pt, UPPERCASE, letter-spacing ~1.2;
+   - 45–70%: Montserrat Bold 17 pt, UPPERCASE, letter-spacing ~2;
+   - ≥ 70% (zoomed into the country): Montserrat Bold 21 pt, UPPERCASE, letter-spacing
+     ~3.5, 85% opacity, a watermark under the pins.
+6. **Hierarchy**: country names always dominate city names. City pill text is Inter Medium
+   11 pt; a country name is always at least 3 pt larger and UPPERCASE from 14 pt: while
+   city pins are on screen, the 12 pt step is 14 pt.
+7. Colour `#1B2A44` with a thin white halo on light land; white with a thin dark halo on
+   `#2F5596` (4.9–6.2:1 on the land shades before the halo).
+8. While a country has its own bubble, its name hangs just below it (a fixed offset from
+   the same anchor, so it moves exactly with the map).
+
+### C. Bubbles and city pins
+
+1. **Country bubble** (zoomed out): white circle, soft shadow, the number in `#1B2433`,
+   green ring if someone is online; drops in when the map opens and the ring pulses, both
+   off with the phone's "reduce motion". Bubbles closer than 44 pt merge into a cluster
+   showing the sum (a "fewer than 3" country counts as 1 and adds "+": "6+" = at least 6);
+   tapping a cluster zooms until it comes apart. A country's bubble goes once its city pins
+   show; the selected country has none (the sheet shows its number). Bubbles are drawn
+   above pins.
+2. **City push pin**: a thumbtack drawn by the app (`lib/widgets/push_pin.dart`), 36 pt at
+   any zoom, the needle's tip exactly on the city, a white pill with the name and number
+   next to the head. From 3.5× the world view (the selected country's from 1.5×). Touch
+   area 44×44 around the whole pin; a tap selects the country and highlights the city in
+   the sheet. A pill that would cover a country name flips to the other side of its pin,
+   or hides (the pin stays).
+3. A pin for **every city with at least 1 teacher** the server published
+   (`minCityCount` 1, see [Privacy rules](#privacy-rules-enforced-only-on-the-server)).
+   Teachers who chose "Other / prefer not to say" have no pin; they count in the total and
+   in "Other cities". Sensitive countries never get pins or city lists.
+
+### D. Disputed areas
+
+No grey. Disputed areas (Crimea, Donetsk/Luhansk, Transnistria, Western Sahara, Kashmir,
+Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are ordinary land:
+- in a land shade of their own, by the normal shade rule: never the same shade as a
+  neighbouring country, so none looks like part of the country next to it (where disputed
+  pieces crowd together, as in Kashmir, two may share a shade, never with a country);
+- with their own thin border; no name; not tappable (a tap does nothing, not even closing
+  a selection); never part of any country's selection, outline or numbers;
+- cities inside them are left out of the city lists (an exception keeps Nicosia in Cyprus).
+
+### E. Screen and sheet
+
+- Summary chip at the top: "ISP teachers in N countries · M online now" (restricted
+  countries count as countries but add nothing to "online").
+- Notes when the numbers are not live: "You're offline…" (no connection at all), "Map
+  numbers aren't available right now" (connection, but refused or down); never claims
+  "no teachers" when the numbers simply couldn't be loaded.
+- Country sheet: name, two big numbers (teachers, online now), city rows (52 pt, tap = fly
+  to the city) and "Other cities"; for a sensitive country only the total ("Fewer than 3"
+  below 3) and "To protect teachers, only the total is shown for this country."
+- Search (magnifier): the countries with teachers.
+
+## How it is built
+
+| Part | Where |
+|---|---|
+| Screen, sheet, search | `lib/screens/world_map_screen.dart`, `lib/widgets/country_stats_sheet.dart`, `country_search_sheet.dart` |
+| Map (pan, zoom, taps, flights) | `lib/widgets/world_map_view.dart`, camera maths `lib/services/map_camera.dart` |
+| Land, borders, region lines | `lib/widgets/world_map_painter.dart` |
+| Bubbles, pins, names (and their placement) | `lib/widgets/world_map_overlay.dart`, `push_pin.dart`, `lib/services/map_labels.dart` |
+| Theme | `lib/widgets/world_map_palette.dart` |
+| Assets → shapes (background isolate) | `lib/services/map_asset_loader.dart`, model `lib/models/map_geometry.dart` |
+| Live numbers | `lib/services/firestore_map_stats_repository.dart`, `lib/providers/world_map_providers.dart` |
+| Presence (sign-in → RTDB) | `lib/services/realtime_presence_service.dart`, started in `MainShell` |
+| Server | `functions/map/` (`logic.js` pure rules, `store.js` Firestore), exported in `functions/index.js` |
+
+Region lines are cached as one path per country, size bucket and level: the painter skips
+buckets still under ~50 px, and the GPU skips countries off screen (zoomed in, ~4× faster
+to draw than one big path). The land layer is repainted only at zoom steps (~19%), never
+while panning.
+
+## Data model
+
+| Where | Who can read | Content |
 |---|---|---|
-| 1 | Map data (offline build script, assets) | done |
-| 2 | Map UI with sample data | done |
-| 3 | Performance pass on a physical iPhone | **pending on device** (benchmark ready, see below) |
-| 4 | City in registration and profile | done (backfill script not run yet) |
-| 5 | Realtime presence + aggregation (Firebase) | built and tested in the emulators; **not deployed** |
-| 6 | Wire the map to Firebase | done, tested on the emulators |
-| 7 | Wrap-up | done |
-| 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done |
-| 9 | Palette "Evening Mediterranean", Inter, sheet and legend polish | done |
-| 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done |
-| 11 | Final spec: region line mesh, label tiers and anchors (see "Map design spec (final)") | done |
-| 12 | Labels at the visual centre, Montserrat, tiers by map area; a pin for every city | done |
-| 13 | Names: giants at the opening view, then by width on screen; sizes; region density; darker land | done |
-| 14 | Darker land again; more names at the opening view; disputed areas as land | done (for review) |
+| `users/{uid}` | (existing rules) | adds `countryCode` (ISO alpha-2) and `cityId` (Natural Earth id from `assets/map/cities.json`, or `null` = "Other / prefer not to say"); `country` (English name) unchanged |
+| RTDB `/status/{uid}` | only that user | `connections: {pushId: true}` (one per device), `lastChanged` (server time) |
+| `presence/{uid}` | server only | `online`, `lastChanged`, `countryCode` (counted when the user came online) |
+| `mapStatsPrivate/{code}` | server only | `teachers`, `online`, `cities: {cityId: n}` (raw), `publicSig` |
+| `mapStats/{code}` | signed-in users | what the privacy rules allow (below), `updatedAt` |
+| `config/mapPrivacy` | server only | `sensitiveCountries: []`, `minCityCount: 1` (these are also the defaults if it is missing) |
 
-## Before release
+Rules: `firestore.rules` (the `config/*` wildcard excludes `mapPrivacy`; Firestore has no
+"deny" that beats an "allow"), `database.rules.json` (only `/status/{uid}`, by its owner).
+Registration and profile edit write `countryCode` and `cityId` (`lib/widgets/city_picker.dart`;
+changing the country resets the city). Existing users get `countryCode` from the backfill
+(`scripts/backfill-country-codes.js`, part of the deploy plan; not run yet).
 
-Not verified yet; each must be done before real users get the map:
+## Privacy rules, enforced only on the server
 
-- [ ] **Speed on a real iPhone (Phase 3).** Never measured on a device. Steps and
-      targets: "Performance check on the iPhone" at the end of this file.
-- [ ] **Presence on Android.** The app's presence listener is meant to stop Android
-      closing an idle Realtime Database connection after about a minute (which would
-      show the user as offline). Untested: everything so far ran on iOS Simulators.
-      Check on an Android phone: sign in, leave the app open and untouched for 5
-      minutes while a second device watches the map; "online now" must not drop.
-      Then close the app: it must drop. The emulator switch is iOS only, so this needs
-      the deployed functions (or Android support in `lib/services/emulators.dart`).
+`functions/map/logic.js` (`derivePublic`), unit-tested in `functions/test/`. The app never
+filters anything; it only shows `mapStats`.
 
-## Open questions (for ISP / the project owner)
+- **Cities**: a city is listed only with at least `minCityCount` teachers. It is **1**, a
+  server setting in `config/mapPrivacy` (default 1 if the document is missing): every city
+  with a teacher is published. ISP can raise it later without an app update; cities below
+  it then fold into "Other cities". "Other cities" otherwise counts only teachers with no
+  city.
+- **Sensitive countries** (`config/mapPrivacy.sensitiveCountries`): the public document has
+  only `teachers`, or `teachersLabel: "fewer_than_3"` below 3. No `online`, no `cities`,
+  no `otherCities`, whatever `minCityCount` is. The public document never says that a
+  country is sensitive (the list itself may be sensitive), and `config/mapPrivacy` is not
+  readable by the app.
+- `countryCode` / `cityId` are written by users on their own document, so the server checks
+  them against `functions/map/places.json` (generated with the map assets): unknown city =
+  no city; missing or unknown code = the English `country` name is used.
+- The privacy list is never cached: it is read in the same transaction as each write, so a
+  country just marked sensitive cannot be republished in full by an instance with the old
+  list. Writing `config/mapPrivacy` republishes every country (`onMapPrivacyWritten`).
 
-1. The sensitive-country list (`config/mapPrivacy.sensitiveCountries`). Until it is
-   written, no country is treated as sensitive.
-2. The rule for disputed areas (now drawn as land of their own), and the exception that keeps Taiwan and Kosovo
-   as normal countries (`ALWAYS_COUNTRY` in the build script).
-3. When to remove the old Live tab and its 60-second polling.
-4. Counting only approved users once approval exists (`countsAsTeacher` in
-   `functions/map/logic.js`, and who may read `mapStats` in `firestore.rules`).
-5. Localised country and city names (English today; `lib/services/country_names.dart`).
+## How "online now" works
 
-## Map assets (Phase 1)
+1. On sign-in the app (`RealtimePresenceService`) registers an `onDisconnect` for this
+   device, then adds its connection under `/status/{uid}/connections`. One node per
+   device, so a second phone going offline doesn't mark the user offline. Sign-out drops
+   it. A killed app drops off when the RTDB server notices (usually within a minute or two).
+2. `onPresenceChanged` (RTDB trigger): online = at least one connection. In a transaction
+   with `presence/{uid}`, stale events are ignored (they can arrive out of order); a change
+   moves the country's `online` counter by one and rewrites its public document if what is
+   shown changed.
+3. `recountMapTeachers` (every hour): teachers and cities per country from `users`; writes
+   only countries whose numbers changed. There is no trigger on `users/{uid}` (the old
+   60-second polling writes it constantly).
+4. `reconcileMapStats` (03:15 UTC): everything recomputed from `users` and `presence`
+   (fixes drift); removes public documents of countries with nobody.
+5. `onMapPrivacyWritten`: a change of `config/mapPrivacy` republishes every country.
 
-`assets/map/world.json`, `detail.json`, `cities.json`, `water.json` and `region_lines.json` are generated once, offline, by
-`scripts/map/build_map_data.js` from Natural Earth (public domain): Admin 0 countries
-and breakaway/disputed areas at 1:50m, populated places at 1:10m. Never edit them by
-hand.
+The app streams `mapStats` (`FirestoreMapStatsRepository`); after an error it retries after
+30 s, 1 min, then every 2 min. The old Live tab and its 60-second Firestore polling
+(`PresenceService`) still run next to this until removed ([Before release](#before-release)).
 
-To regenerate:
+## Regenerating the map assets
+
+`assets/map/world.json`, `detail.json`, `cities.json`, `water.json`, `region_lines.json`
+and `functions/map/places.json` are generated offline by `scripts/map/build_map_data.js`
+from Natural Earth (public domain). Never edit them by hand.
 
 ```bash
 cd scripts/map
@@ -67,463 +239,144 @@ for f in 50m/cultural/ne_50m_admin_0_countries \
   curl -sSLO "https://naciscdn.org/naturalearth/$f.zip"
   unzip -o -q "$(basename $f).zip" -d "$(basename $f)"
 done
-cd .. && node build_map_data.js   # prints sizes, disputed areas, removed cities, mismatches
+cd .. && node build_map_data.js   # ~1.5 min; prints sizes, shades, label tiers, regions,
+                                  # disputed areas, removed cities, name mismatches
 cd ../.. && flutter test test/map # checks the assets still match the app
 ```
 
-The build also writes `functions/map/places.json` (the list of valid countries and
-cities the server checks against), so a rebuild needs the functions redeployed too, with
-the new app build. `scripts/map/source/` and `scripts/map/node_modules/` are gitignored.
+What the build does: countries and disputed areas at 1:50m (two simplification levels,
+one shared topology, so borders line up); label point = pole of inaccessibility of the
+largest polygon (`polylabel.mjs`); short names (`SHORT_NAMES`); shades (`shades.mjs`,
+disputed areas included); region lines = interior Admin 1 boundaries at 1:10m, by size
+bucket (`regions.mjs`; a region at least half inside a disputed area is left out); lakes
+and main rivers (`water.mjs`); cities ≥ 100,000 people or capitals, 15–80 per country,
+none inside disputed areas. `places.json` changes with the cities, so a rebuild that
+changes cities needs the functions redeployed with the new app build. `scripts/map/source/`
+and `node_modules/` are gitignored.
 
-### Regions (Phase 8, redone in Phase 11)
+## Reviewing it in emulator mode
 
-Natural Earth 1:10m states/provinces → `assets/map/region_lines.json`: only the borders
-*between* regions of the same country (no coastlines, no country borders), one line mesh
-at two detail levels like the countries, built by `scripts/map/regions.mjs`. See "Map
-design spec (final)", A. No region names and no numbers per region, ever (privacy).
-Disputed areas: a region at least half inside one is left out, and the disputed area is
-drawn over the lines; the build prints every region left out.
-
-### Look ("Clear sky")
-
-Every colour, stroke and font of the map screen is in `lib/widgets/world_map_palette.dart`
-(`WorldMapPalette.clearSky`). On purpose this screen uses **no ISP brand colours** (no Gold,
-Orange or Teal on the map, sheet, legend or summary; a test checks it).
-
-- Sea and lakes `#D6E6F5`. Countries without teachers in close shades `#89A6CC`,
-  `#92ADD1`, `#809FC8` (about 10% darker than at first, same hue; dark-navy names stay
-  readable on them, 4.9–6.2:1 before the halo), so neighbours stand apart; **every**
-  country with teachers `#2F5596`, whatever the number (the number is on its bubble), which
-  stands out from them at 2.5–3.2:1. No grey: see "Map design spec (final)", D.
-- Shades are computed once by the build script (`scripts/map/shades.mjs`, a `shade` per
-  country in `world.json`): neighbours = countries sharing a border in the detail outlines.
-  Three shades can't do it for the whole world (11 groups of four countries all touching
-  each other, e.g. Belgium, Germany, France, Luxembourg, and countries ringed by an odd
-  number of neighbours), so a fourth close shade `#7998C4` is used where three can't:
-  18 of 236 countries. A test recomputes the neighbours and checks no two share a shade.
-- Borders and region borders: see "Map design spec (final)", A. Rivers (zoomed in): the
-  sea colour at 80%. Widths stay the same on screen at any zoom.
-- Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
-  to 60% (the sea laid over it at 40%).
-- Online now: a pulsing `#22C55E` ring. As text on white, green is `#15803D` (5.0:1).
-- Fonts: Inter (SIL Open Font License), bundled in `assets/fonts/inter/` (Regular, Medium,
-  SemiBold), for everything but country names, which are in Montserrat (same licence,
-  `assets/fonts/montserrat/`, SemiBold and Bold). No package. Both licences are
-  registered in `main.dart`, so they appear on the app's licences page.
-
-Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth 1:50m) are only
-drawn, never tapped; rivers from a little above world zoom.
-
-### Bubbles, push pins and names
-
-- **Country bubble** (zoomed out): white circle, soft shadow, the number in `#1B2433`,
-  green ring if someone is online. Bubbles closer than 44 points merge into a cluster
-  (`clusterPins`); tapping a cluster zooms until it comes apart. A cluster shows the sum;
-  a "fewer than 3" country counts as 1 and adds a "+" ("6+" = at least 6). A country's
-  bubble goes once its city pins show (and the selected country has none: the sheet
-  shows its number).
-- **City push pin** (`lib/widgets/push_pin.dart`): a thumbtack drawn by the app, 36 pt
-  tall at any zoom, the needle's tip exactly on the city. From 3.5× the world view
-  (`MapOverlay.pinsFrom`; the selected country's from 1.5×). Every city the server
-  published: see "Map design spec (final)", C. Next to the head, a white
-  pill with the name and the number. Touch area 44×44 around the whole pin; a tap selects
-  the country and highlights the city in the sheet.
-- **Names**: see "Map design spec (final)", B.
-- Pins drop in on opening and rings pulse, unless the phone's "reduce motion" is on.
-- The summary counts every country with teachers; "online now" adds only what the server
-  publishes, so restricted countries add nothing to it.
-
-To take design screenshots on the emulators: `benchmark/world_map_screenshots.dart` (how to
-run it is at the top of the file) shows the world, Europe, a zoomed-in view, Romania and
-Mongolia in turn and prints `MAPSHOT <name>` for each; `xcrun simctl io booted screenshot
-x.png` catches it.
-
-## Map design spec (final)
-
-Agreed with the project owner; replaces every earlier note on borders and names. Everything
-else (palette, bubbles, push pins, sheet, summary chip, legend) is as described above.
-
-### A. Borders
-
-1. Country borders: always visible, white ~80% opacity, ~0.8 px at any zoom.
-2. Region borders (Admin 1: states, provinces, counties; in Romania all 41 counties +
-   Bucharest) for EVERY country at EVERY zoom level, including the opening world view.
-   No names.
-3. Built in `scripts/map/build_map_data.js` (via `regions.mjs`) as one line mesh of
-   INTERIOR region boundaries only (no coastlines, no country borders), at two detail
-   levels like the countries (`assets/map/region_lines.json`); the app draws each level as
-   one cached path.
-4. Visibility: world view white ~30% opacity, ~0.4 px; increasing with zoom to ~55%
-   opacity, ~0.6 px when zoomed into a country. Clearly visible on both the light land
-   and the ISP blue `#2F5596`.
-5. Panning and zooming stay smooth with all region lines drawn.
-6. Density: a region's border is drawn only once that region is at least ~50 px across
-   on screen (the smaller of the two regions a line separates; "across" = the diagonal of
-   its box). Countries with many tiny regions (North Macedonia, Slovenia, Latvia,
-   Moldova…) never turn into a dense mesh. Large regions show early: the biggest Russian
-   ones already at the world view, most US states from about 10×, Romania's counties when
-   Romania is selected (87 of its 102 lines; the small Bucharest/Ilfov ones a little
-   later). This narrows 2. ("every zoom level"): small regions wait until they are big
-   enough.
-
-### B. Country labels
-
-1. Anchor: each label sits at ONE fixed point per country, its visual centre: the "pole
-   of inaccessibility" (the point inside the shape farthest from its edges) of its
-   LARGEST polygon, in our projected map coordinates, computed by the build script
-   (`scripts/map/polylabel.mjs`, written for this, no package). RUSSIA sits in the middle
-   of Siberia, USA in the middle of the lower 48, CANADA and CHINA centred. The label stays
-   glued to that point while panning and zooming; its position is never recomputed from
-   the visible area, never shifted to fit the screen.
-2. Which labels show:
-   - at the view the map opens with (it fits the countries with teachers), and at any
-     zoom-out from it, only these may show, when on screen (`MapOverlay.openingNames`):
-     Russia, Canada, USA, Greenland, Brazil, Australia, China, India, Kazakhstan, Algeria,
-     Sudan, South Africa, Saudi Arabia, Iran, Argentina, Mexico, Indonesia. Never DR Congo
-     or Mali at the opening view (they appear normally once zoomed in). The overlap rule
-     still applies, so some may hide if they'd collide. Nothing else;
-   - other countries appear only after zooming in from the opening view, by how big they
-     are ON SCREEN: a country's name shows once the on-screen width of its main landmass
-     reaches ~18% of the screen width;
-   - the selected country always shows its name.
-3. No flicker: which labels are visible is decided only when the zoom crosses one of those
-   steps or when a gesture ends, never on every frame while panning. Fade in/out ~150 ms.
-   If two labels would overlap, the lower-priority one is hidden (decided at those same
-   moments). A label that would be cut off at the screen edge is hidden rather than moved.
-4. Short names: Natural Earth NAME, not NAME_LONG/FORMAL: China (not "People's Republic of
-   China"), USA, Bosnia, N. Macedonia, DR Congo, Czechia, etc.
-5. Font: country labels in Montserrat (SIL Open Font License), bundled in
-   `assets/fonts/montserrat/` (no package); everything else stays Inter.
-6. Hierarchy: country names always dominate city names. A country label's size follows
-   the on-screen width of its main landmass, in steps (decided only at zoom steps /
-   gesture end, never continuously):
-   - 18–30% of the screen width: Montserrat SemiBold 12 pt, normal case;
-   - 30–45%: Montserrat Bold 14 pt, UPPERCASE, letter-spacing ~1.2;
-   - 45–70%: Montserrat Bold 17 pt, UPPERCASE, letter-spacing ~2;
-   - ≥ 70% (zoomed into the country): Montserrat Bold 21 pt, UPPERCASE, letter-spacing
-     ~3.5, ~85% opacity, like a watermark under the pins.
-   City pill text: Inter Medium 11 pt, sentence case. A country label is always at least
-   3 pt larger than city text and always UPPERCASE from 14 pt: while city pins are on
-   screen, the 12 pt step becomes 14 pt (12 would be only 1 pt larger).
-   Colour `#1B2A44` with a thin white halo on light land; white with a thin dark halo on
-   `#2F5596`.
-7. The label stays at the country's fixed visual centre. If a city pill would overlap a
-   country label, the pill flips to the other side of its pin; if it still overlaps, only
-   that pill is hidden (the pin stays).
-
-### C. City pins
-
-1. A push pin for every city with at least 1 teacher, when zoomed in (from 3.5× the world
-   view; the selected country's from 1.5×). A teacher who chose no city ("Other / prefer
-   not to say") has no pin: they count only in the country's total and "Other cities".
-2. The server decides which cities are published: `minCityCount` in `config/mapPrivacy`,
-   1 by default (`functions/map/logic.js`). ISP can raise it later without an app update.
-3. Sensitive countries NEVER get city pins or city lists, whatever `minCityCount` is.
-4. "Other cities" counts only teachers who chose "Other / prefer not to say" (and, if
-   ISP raises `minCityCount`, those in smaller cities).
-
-### D. Disputed areas
-
-No grey areas. Disputed areas (Crimea, Donetsk/Luhansk, Transnistria, Western Sahara,
-Kashmir, Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are drawn as ordinary land:
-- in a land shade of their own, by the normal shade rule (never the same shade as a
-  neighbouring country, so none looks like part of the country next to it; using the
-  shade of the country they touch most would have put Crimea in Russia's colour). Where
-  disputed pieces crowd together (Kashmir) two may share a shade, never with a country;
-- with their own thin border, like a country border;
-- no label; not tappable (a tap does nothing, not even closing a selection);
-- never attached to any country's selection, outline or counts.
-There is no grey colour in the theme or the legend. Cities inside these areas stay out of
-the city lists, as before.
-
-### How it is implemented
-
-- **Opening names**: `MapOverlay.openingNames` (by hand). `labelTier` in `world.json` is
-  no longer used for names.
-- **Opening zoom**: `MapOverlay.openingScale`, set by the map from its first view.
-  Decisions: every quarter octave of zoom from it and where city pins appear (3.5×),
-  and when the map comes to rest.
-- **Short names** (`short` in `world.json`): Natural Earth NAME, with a few shorter
-  forms: USA, Bosnia, N. Macedonia, DR Congo (`SHORT_NAMES` in the build script). Labels
-  only; the sheet and the search keep the full English name.
-- **Decisions**: at each zoom step, when the map comes
-  to rest after a gesture or a flight, and when the selection or the numbers change. Then:
-  every candidate whose box lies fully inside the free part of the screen, in priority
-  order (selected, then the opening names, then by width on screen), unless it would
-  overlap a label already chosen, a bubble or a pin. The selected country's name always
-  shows (only cut off is hidden), even over its own pins; pills keep clear of names.
-- **Bubbles**: a country's bubble sits on the same point as its name; while the country
-  has its own bubble, the name hangs just below it (a fixed offset in points from the same
-  anchor, so it still moves exactly with the map).
-- **Region lines**: one mesh in the asset (coarse 298 KB, detailed 901 KB), each line in a
-  size bucket (half octaves of its smaller region's size), built at load into a cached
-  path per country, bucket and level; the painter skips buckets under ~50 px (coarse below 1.2 px per map unit, detailed
-  above), so drawing skips the countries off screen: zoomed in, that rasterised about 4×
-  faster than one path (16 vs 68 ms in the host test renderer). Opacity and width are
-  interpolated between the world view (30%, 0.4 px) and 8× (55%, 0.6 px), in the zoom
-  steps the land is repainted at anyway. Smoothness on a real iPhone is not measured yet
-  (see "Performance check on the iPhone"); with all lines the land layer costs about 2×
-  more to draw than without, by the same host measure.
-
-## City on the user (Phase 4)
-
-`users/{uid}` gets two fields next to `country` (English name, unchanged: the
-leaderboard, chats and `/country/:name` still use it):
-
-- `countryCode`: ISO alpha-2 (`lib/services/country_codes.dart` for the 17
-  registration countries; tested against the map's names).
-- `cityId`: a Natural Earth id from `assets/map/cities.json`, or `null` for
-  "Other / prefer not to say" (also for anyone who skips it). Names and positions
-  always come from the asset, never from the user document.
-
-`lib/widgets/city_picker.dart` is self-contained (country code + cityId in, cityId
-out) for the rebuilt sign-up later. Registration and profile edit write both fields;
-changing the country resets the city.
-
-Existing users have no `countryCode` until the backfill runs (**not run yet; only
-when agreed**, it writes to production):
+`lib/services/emulators.dart`, **debug builds only** (`kDebugMode` is a compile-time
+constant: a release build contains none of it). Project `demo-ispapp`, which exists only in
+the local emulators, so nothing can reach the real project. iOS Simulators only. Needs
+Java 21 (`brew install openjdk@21`).
 
 ```bash
-cd scripts
-node backfill-country-codes.js           # dry run: prints what would change
-node backfill-country-codes.js --write   # applies it
-```
-
-The profile edit sheet keeps a stored country that is not one of the 17 (it is offered
-as the first option); saving without changing it keeps `country` and `countryCode`.
-
-## Presence and aggregate numbers (Phase 5)
-
-### Data model
-
-| Where | Who can read | Content |
-|---|---|---|
-| RTDB `/status/{uid}` | only that user | `connections: {pushId: true}` (one per device), `lastChanged` (server time) |
-| `presence/{uid}` | server only | `online`, `lastChanged`, `countryCode` (the country counted when the user came online) |
-| `mapStatsPrivate/{code}` | server only | `teachers`, `online`, `cities: {cityId: n}` (raw), `publicSig` |
-| `mapStats/{code}` | signed-in users | what the privacy rules allow (below), `updatedAt` |
-| `config/mapPrivacy` | server only | `sensitiveCountries: []`, `minCityCount: 1` (defaults if missing) |
-
-Rules: `firestore.rules` (the `config/*` wildcard excludes `mapPrivacy`, because Firestore
-has no "deny" that beats an "allow"), `database.rules.json`. TODO: `mapStats` readable
-only by approved users once approval exists.
-
-### Privacy rules, enforced only on the server
-
-`functions/map/logic.js` (`derivePublic`), unit-tested in `functions/test/map_logic.test.js`:
-
-- a city is listed only with at least `minCityCount` teachers (1 by default: every city
-  with a teacher; ISP can raise it in `config/mapPrivacy`); teachers with no city ("Other
-  / prefer not to say"), and any in cities below a raised threshold, are one
-  `otherCities` number;
-- a sensitive country shows only `teachers`, or `teachersLabel: "fewer_than_3"` below 3:
-  no `online`, no `cities`, no `otherCities`. The public document never says that a
-  country is sensitive (the list itself may be sensitive);
-- `countryCode` / `cityId` are written by users on their own document, so the server
-  checks them against `functions/map/places.json` (generated by the map build script):
-  unknown city = no city; missing or unknown code = the English `country` name is used.
-
-The privacy list is never cached by the functions: it is read inside the same
-transaction as the write, so a country just marked sensitive cannot be republished in
-full by an instance that still has the old list.
-
-The app never filters anything; it only shows `mapStats`.
-
-### How "online now" works
-
-1. On sign-in (`lib/services/realtime_presence_service.dart`, started from
-   `MainShell`): each time the device connects, it first registers
-   `onDisconnect` (remove this device's connection, set `lastChanged`), then adds its
-   connection. One node per device: a second phone going offline does not mark the
-   user offline. On sign-out the app drops the connection, so the server runs the
-   `onDisconnect`.
-2. `onPresenceChanged` (RTDB trigger on `/status/{uid}`): online = at least one
-   connection. In a transaction with `presence/{uid}`: an event older than the stored
-   `lastChanged` is ignored (events can arrive out of order); if the state changed, the
-   country's `online` counter moves by one and its public document is rewritten if
-   what is shown changed.
-3. `recountMapTeachers` (every hour): teachers and cities per country from `users`
-   (one read per user); writes only countries whose numbers changed. There is **no
-   trigger on `users/{uid}`**: the old 60-second polling writes it constantly.
-4. `reconcileMapStats` (03:15 UTC): everything recomputed from `users` and
-   `presence` (fixes counter drift); also removes public documents of countries with
-   nobody.
-5. `onMapPrivacyWritten`: a change of `config/mapPrivacy` republishes every country.
-
-A killed app drops off when the Realtime Database server notices the lost connection
-(usually within a minute or two).
-
-The old Firestore polling (`PresenceService`, 60 s) still runs next to this until the
-old map is removed (open question 3).
-
-### Tests
-
-```bash
-cd functions && npm test           # pure logic (also run by every deploy script)
-scripts/test-map-emulators.sh      # end to end in the Emulator Suite (needs Java 21)
-```
-
-The emulator tests use the offline-only project `demo-ispapp`, so they cannot touch the
-real project. They cover: city threshold folding, sensitive countries (through the real
-`config/mapPrivacy` trigger), a country just marked sensitive while someone comes online, one user on two devices (through the real RTDB trigger),
-out-of-order events, the nightly reconcile fixing a broken counter, and both sets of
-security rules.
-
-### Live numbers in the app (Phase 6)
-
-`FirestoreMapStatsRepository` streams `mapStats` (swapped in by
-`mapStatsRepositoryProvider`; tests and the benchmark use the sample repository). The
-last numbers always stay; `liveStats` adds a status:
-
-- **offline** ("You're offline") only if the phone has no connection: the numbers are not
-  live *and* a connection to the server's address fails;
-- **unavailable** ("Map numbers aren't available right now") when there is a connection
-  but the numbers are refused or the server is down (also: emulators stopped);
-- not loaded even once: the sheet says the numbers couldn't be loaded, never "none".
-
-The Realtime Database connection is used as a signal too, because Firestore can keep
-calling its data live after the connection is gone. After an error Firestore is tried
-again after 30 s, 1 min, then every 2 min.
-
-### Trying it on two Simulators with the emulators
-
-`lib/services/emulators.dart`, debug builds only (`kDebugMode` is a compile-time
-constant: a release build with the switch passed was checked to contain none of it).
-Project `demo-ispapp`, which only exists in the emulators; iOS only.
-
-```bash
-scripts/map-emulators.sh                      # terminal 1, leave running (stops an
-                                              # earlier run that is still going)
-scripts/seed-map-emulators.sh                 # terminal 2, once per emulator start
+scripts/map-emulators.sh          # terminal 1, leave running; stops an earlier run left
+                                  # over, or names what else holds a port
+scripts/seed-map-emulators.sh     # terminal 2, once per emulator start (resets the data)
 open -a Simulator
-xcrun simctl boot "iPhone 17"; xcrun simctl boot "iPhone 17 Pro"
-# terminal 2, account A
-flutter run -d "iPhone 17" --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_USER=ana
-# terminal 3, account B, only once A is running
+xcrun simctl boot "iPhone 17 Pro"
 flutter run -d "iPhone 17 Pro" --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_USER=ben
+# a second account on a second Simulator, to see "online now" move:
+xcrun simctl boot "iPhone 17"
+flutter run -d "iPhone 17" --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_USER=ana
 ```
 
-The demo Firebase app is set up natively (`AppDelegate.swift`, Debug builds only) before
-any plugin loads, so its sign-in is stored separately from the real one. Don't replace the
-default Firebase app from Dart instead: iOS Firebase Auth remembers where it stores the
-sign-in by app *name*, so the emulator account would overwrite the real one (this
-happened). After switching modes use `flutter run` again, not hot restart.
+Then Home → World map. Stop with Ctrl+C in each terminal. After switching between emulator
+and real mode use `flutter run` again, not hot restart. The demo Firebase app is set up
+natively (`AppDelegate.swift`, Debug only) so its sign-in is stored apart from the real one;
+don't replace the default Firebase app from Dart (iOS would overwrite the real sign-in).
 
-`EMULATOR_USER` signs in as a seeded user. The seed refuses to run unless every
-`*_EMULATOR_HOST` is set to an address on this computer (the `.sh` sets them).
-Scheduled functions don't run in the emulators; the seed calls the same code once.
+The seed (`scripts/map-seed-data.js`, run by `seed-map-emulators.js`, which refuses to run
+unless every emulator address is on this computer): 27 test teachers. Romania 12 (Bucharest,
+Cluj-Napoca, Iași 3 each, Timișoara 2, one "Other / prefer not to say"), Bulgaria (Sofia 3),
+Poland (Warsaw 3), Hungary (Budapest 2), Moldova (Chișinău 2), Albania (Tirana 1), Serbia
+(Belgrade 1), North Macedonia (Skopje 1), and Mongolia 2 as the **test-only** sensitive
+country (its teachers chose Ulaanbaatar; the server must still show only "fewer than 3").
+Always online: one each in Bulgaria, Hungary, Romania and Mongolia. Scheduled functions
+don't run in the emulators; the seed calls the same code once.
 
-### Deploying (not done yet)
+Design screenshots: `benchmark/world_map_screenshots.dart` (instructions at its top) shows
+the world, Europe, a zoomed-in view, Romania and Mongolia in turn and prints
+`MAPSHOT <name>` for each; `xcrun simctl io booted screenshot x.png` catches it.
 
-`scripts/deploy-map.sh`, in Cloud Shell. It gives `isp-functions` the two roles event
-and scheduled functions need, runs the function tests, then:
+## Tests
 
 ```bash
-npx -y firebase-tools@15.33.0 deploy --project ispapp-9f09d \
-  --only functions:onPresenceChanged,functions:recountMapTeachers,functions:reconcileMapStats,functions:onMapPrivacyWritten,firestore:rules,database
+flutter analyze
+flutter test                      # app: map data, labels, pins, colours, screen, live stats
+cd functions && npm test          # server logic, privacy rules, seed through the rules
+scripts/test-map-emulators.sh     # end to end in the Emulator Suite (functions + rules)
 ```
 
-### Estimated cost for 300 users (per day)
+The emulator suite uses `demo-ispapp` (it cannot touch the real project) and covers: every
+city published by default and a raised threshold folding cities, sensitive countries through
+the real `config/mapPrivacy` trigger, a country marked sensitive while someone comes online,
+one user on two devices, out-of-order events, the nightly reconcile fixing a broken counter,
+and both sets of security rules. At the last run all passed: analyze clean, 101 app tests,
+29 function tests, 8 emulator tests.
 
-A busy day: all 300 use the app, each connecting 6 times (opening the app, network
-changes), and opening the map twice. About 25 countries with teachers.
+## Before release
 
-| What | Invocations | Firestore reads | Firestore writes |
-|---|---|---|---|
-| `onPresenceChanged` (3,600 events; 7 reads, 6 writes per connect + disconnect) | 3,600 | 12,600 | ≤ 10,800 |
-| `recountMapTeachers` (24 × 300 users + 25) | 24 | 7,800 | only changes (~50) |
-| `reconcileMapStats` | 1 | 650 | ~50 |
-| `onMapPrivacyWritten` | ~0 | ~0 | ~0 |
-| App reading `mapStats` (Phase 6: 600 opens × 25 docs + live updates) | — | ~18,000 | — |
-| **Total** | **~3,600** (~110,000 a month) | **~39,100** | **~11,000** |
-| Free tier | 2,000,000 a month | 50,000 a day | 20,000 a day |
+Each must be done before real users get the map:
 
-Inside the free tier. Writes are the closest: the old 60-second polling also writes
-`users/{uid}` once a minute per open app (300 users × 20 minutes ≈ 6,000 a day), which
-goes away with the old map. If needed: recount every 3 hours instead of every hour
-(−5,200 reads), or stop the old polling. Cloud Scheduler: 2 jobs (3 free per billing
-account). Realtime Database: a few KB, negligible.
+- [ ] **Deploy** (functions, Firestore rules, RTDB rules, `config/mapPrivacy`, backfill):
+      [`docs/deploy-world-map.md`](deploy-world-map.md).
+- [ ] **Speed on a real iPhone.** Never measured on a device; with all region lines the
+      land layer costs about 2× more to draw (host measure). Steps and targets below.
+- [ ] **Presence on Android.** Untested (everything ran on iOS Simulators). On an Android
+      phone: sign in, leave the app open and untouched for 5 minutes while a second device
+      watches the map; "online now" must not drop. Close the app: it must drop. Needs the
+      deployed functions (the emulator switch is iOS only).
+- [ ] **The old Live tab.** Its whole-`users` listener and 60-second polling are now the
+      largest Firestore cost by far (see the estimate in the deploy plan); decide when to
+      remove it.
+- [ ] **Sensitive-country list** for `config/mapPrivacy.sensitiveCountries` (ISP). Until
+      written, no country is sensitive.
 
-## Performance check on the iPhone (Phase 3, pending on device)
+Open questions for ISP / the project owner:
 
-The benchmark is a separate entry point, `benchmark/world_map_benchmark.dart`. It is not
-part of the app. It opens the real map screen with the sample data (no sign-in, no
-Firebase), moves it with synthetic finger events, and prints the results. It must run
-in **profile mode**: that is the only mode whose numbers mean anything, and the iOS
-Simulator can't run it.
+1. The sensitive-country list (above).
+2. Disputed areas are drawn as land of their own; Taiwan and Kosovo stay normal countries
+   (`ALWAYS_COUNTRY` in the build script). Confirm.
+3. When to remove the old Live tab (above).
+4. Count only approved users once approval exists (`countsAsTeacher` in
+   `functions/map/logic.js`, and who may read `mapStats` in `firestore.rules`).
+5. Localised country and city names (English today; `lib/services/country_names.dart`).
+
+## Performance check on the iPhone
+
+The benchmark is a separate entry point, `benchmark/world_map_benchmark.dart` (not part of
+the app): it opens the real map screen with sample data, moves it with synthetic finger
+events and prints the results. It must run in **profile mode** on a real phone (the
+Simulator can't).
 
 ### 1. Connect the iPhone (once)
 
-1. Connect the iPhone to the Mac with a USB cable and unlock it.
-2. If the phone asks **"Trust This Computer?"**, tap **Trust** and enter the passcode.
-3. Turn on **Developer Mode** on the phone: **Settings → Privacy & Security → Developer
-   Mode → On**. The phone restarts; after the restart, unlock it and confirm **Turn On**.
-   (The switch only appears after the phone has been connected to Xcode once; if it is
-   missing, open Xcode with the phone connected, then look again.)
-4. Open Xcode once with the phone connected: **Window → Devices and Simulators**. Wait
-   until the phone is listed without a warning (Xcode may "copy shared cache symbols";
-   this takes a few minutes the first time).
-5. Check that the app can be signed: open `ios/Runner.xcworkspace` in Xcode, select
-   **Runner → Signing & Capabilities**, and check a **Team** is selected (the same as
-   when you run the app on the phone normally).
-6. In the terminal:
+1. Connect the iPhone with a USB cable and unlock it; on "Trust This Computer?" tap
+   **Trust**.
+2. **Settings → Privacy & Security → Developer Mode → On** (the phone restarts; confirm
+   **Turn On**). The switch appears only after the phone has been connected to Xcode once.
+3. Open Xcode with the phone connected: **Window → Devices and Simulators**; wait until it
+   is listed without a warning.
+4. `ios/Runner.xcworkspace` → **Runner → Signing & Capabilities**: a **Team** is selected.
+5. `flutter devices` lists the iPhone as a physical device (if not: replug, unlock, retry).
 
-   ```bash
-   flutter devices
-   ```
+### 2. Run it
 
-   The iPhone must be in the list as a physical device, e.g.
-   `iPhone (mobile) • 00008110-… • ios • iOS 26.5`. If it says *unavailable* or isn't
-   listed: unplug and replug, unlock the phone, and run `flutter devices` again.
-
-### 2. Run the benchmark
-
-Keep the phone unlocked, on the cable, and don't touch the screen while it runs
-(about 30 seconds after the app opens; the first build takes a few minutes):
+Keep the phone unlocked and untouched (about 30 s after the app opens):
 
 ```bash
 flutter run --profile -d <the id from flutter devices> -t benchmark/world_map_benchmark.dart
 ```
 
-When `MAPBENCH done` appears, press `q` in the terminal. Copy every line starting with
-`MAPBENCH` and send it to Claude.
+When `MAPBENCH done` appears, press `q`, and send every line starting with `MAPBENCH`.
 
-### 3. What the numbers mean and what to expect
+### 3. Targets
 
-The first line shows the display's refresh rate. An iPhone 14 is 60 Hz, so one frame
-has **16.7 ms**: anything longer is a stutter.
+One frame has 16.7 ms at 60 Hz (8.3 ms at 120 Hz).
 
-| Line | What it measures | Target |
+| Line | Measures | Target |
 |---|---|---|
-| `open cold` | first open after the app starts: asset files decoded (background isolate), shapes built, first map frame drawn. "visible after" is the number that counts | **under 1 s** (it is ~0.25 s in the Simulator) |
-| `open warm` | opening the map again (shapes are kept in memory) | well under 1 s |
-| `world: pan`, `world: pinch zoom in/out` | moving and zooming the whole world | `over 16.7 ms` near 0% |
-| `fly to Romania` | the 400 ms animation after a tap, plus the sheet appearing | one slower frame at the start is acceptable; more is not |
-| `Europe: pan`, `Europe: pinch zoom in/out` | zoomed in, precise (detail) outlines | `over 16.7 ms` near 0% |
-| `fly back (close)` | the animation back out | near 0% |
+| `open cold` / `open warm` | first / later open until the map is visible | under 1 s |
+| `world: pan`, `pinch zoom in/out` | the whole world | `over 16.7 ms` near 0% |
+| `fly to Romania` | the 400 ms flight and the sheet | one slow first frame at most |
+| `Europe: pan`, `pinch zoom in/out` | detailed outlines and region lines | `over 16.7 ms` near 0% |
+| `fly back (close)` | the flight back | near 0% |
 
-For each case the line gives the number of frames and, for both threads, the average,
-the slowest 10% (p90) and the slowest frame:
-
-- **UI** = building the frame in Dart (layout, gestures, the app's own code).
-- **raster** = drawing it on the GPU thread (the country shapes).
-
-**Target met** when the map is visible in under 1 s and almost no frame takes more than
-16.7 ms on either thread while panning and zooming.
-
-If it isn't met, the fixes to try, in this order, all without new packages:
-
-1. Draw each colour step as one combined shape instead of 236 separate ones.
-2. Cache the world level as a `Picture` (recorded once, replayed every frame).
-3. Raise `MapCamera.detailScale` (precise outlines kick in later) or simplify
-   `detail.json` more (`LEVELS.detail.simplify` in the build script).
-4. Build the precise outlines only the first time they are needed, to shorten the
-   first open.
-
-Re-measure after each fix and compare before and after.
-
-**Simulator dry run (does not count):** the script ran end to end on the iPhone 17
-Simulator in debug mode. Map visible after ≈ 0.25 s cold and ≈ 0.08 s warm; no frame
-over 16.7 ms while panning or zooming except one 30 ms raster frame during a pinch.
-There was one 86 ms UI frame at the start of the fly to Romania (the sheet's first build
-in debug mode); check whether it is still there in profile mode on the phone.
+UI = building the frame in Dart; raster = drawing it on the GPU thread. If a target is
+missed, try in this order (no new packages): fill all countries of one shade as one path;
+record the world level once as a `Picture`; raise `MapCamera.detailScale`; raise
+`WorldMapPainter.regionMinPixels`; build the detailed outlines only when first needed.
+Re-measure after each.
