@@ -52,7 +52,7 @@ const LEVELS = {
 const ALWAYS_COUNTRY = new Set(['TW', 'XK']);
 const ALWAYS_COUNTRY_A3 = new Set(['TWN', 'KOS']);
 const CITY = { minPop: 100000, minPerCountry: 15, maxPerCountry: 80 };
-// Cities inside a grey (disputed) area are left out of every city list. Exceptions
+// Cities inside a disputed area are left out of every city list. Exceptions
 // (by Natural Earth ne_id): Nicosia stays under Cyprus. It is the capital and the
 // city is divided; Natural Earth's single point happens to fall on the northern side.
 const KEEP_IN_GREY = new Map([['1159151209', 'Nicosia (CY)']]);
@@ -177,11 +177,11 @@ function classify(features, disputedFeatures) {
     const p = f.properties;
     if (p.ADM0_A3 === 'ATA' || p.ISO_A3_EH === 'ATA') continue;
     const code = p.ADM0_A3 === 'KOS' ? 'XK' : p.ISO_A2_EH;
-    // Only the disputed layer decides what is grey. The country layer's own TYPE
+    // Only the disputed layer decides what is disputed. The country layer's own TYPE
     // ("Disputed" for Israel, Kosovo, the Falklands…) is deliberately not used.
     if (!usable(code)) {
       // not drawn as a country; Somaliland, N. Cyprus and Siachen are all in the
-      // disputed layer, so they still appear (grey)
+      // disputed layer, so they still appear (as land of their own)
       noCode.push(`${p.ADM0_A3} ${p.NAME} (ISO_A2_EH=${p.ISO_A2_EH}, type ${p.TYPE})`);
       continue;
     }
@@ -429,7 +429,7 @@ async function main() {
     if (level === 'detail') {
       countryPolys = new Map([...countries].map(([c, e]) => [c, e.polys]));
       greyForCities = grey.map((g) => ({ name: g.name, polys: g.polys }));
-      log('\nGrey (disputed) areas, drawn on top, not tappable:');
+      log('\nDisputed areas (drawn as land in a neighbour\'s shade, no name, not tappable):');
       for (const g of grey) log(`  - ${g.name}: ${g.note}`);
       log(`  (kept as normal countries: ${[...ALWAYS_COUNTRY].join(', ')})`);
     }
@@ -460,10 +460,33 @@ async function main() {
     delete meta[code].mainArea;
   }
 
-  // a shade per country, so neighbours without teachers stand apart (shades.mjs)
-  const adj = neighbours(outputs.detail.countries);
+  // a shade per country, so neighbours without teachers stand apart (shades.mjs).
+  // Disputed areas are drawn as ordinary land too, by the same rule: each its own shade,
+  // never the same as a neighbour's, so none looks like part of the country next to it
+  // (no name, no tap, no selection, no counts).
+  const adj = neighbours({
+    ...outputs.detail.countries,
+    ...Object.fromEntries(outputs.detail.disputed.map((d) => [`disputed:${d.name}`, { p: d.p }])),
+  });
   const shade = shades(adj);
   for (const code of worldCodes) meta[code].shade = shade.get(code);
+  // only 4 shades: where disputed pieces crowd together (Kashmir) one may share a shade
+  // with another disputed piece, never with a country
+  const isCountry = (n) => !n.startsWith('disputed:');
+  const disputedShade = new Map(
+    outputs.detail.disputed.map((d) => {
+      const key = `disputed:${d.name}`;
+      let s = shade.get(key) ?? 0;
+      if (s > 3) {
+        const taken = new Set([...adj.get(key)].filter(isCountry).map((n) => shade.get(n)));
+        s = [0, 1, 2, 3].find((t) => !taken.has(t)) ?? 0;
+      }
+      return [d.name, { shade: s }];
+    }),
+  );
+  for (const level of Object.keys(LEVELS)) {
+    for (const d of outputs[level].disputed) d.shade = disputedShade.get(d.name)?.shade ?? 0;
+  }
 
   // world.json carries the metadata; detail.json only geometry (same codes)
   for (const code of worldCodes) Object.assign(outputs.world.countries[code], meta[code]);
@@ -509,6 +532,11 @@ async function main() {
   }
 
   const byShade = [0, 1, 2, 3].map((s) => worldCodes.filter((c) => shade.get(c) === s));
+  for (const [n, v] of disputedShade) {
+    for (const m of [...adj.get(`disputed:${n}`)].filter(isCountry)) {
+      if (shade.get(m) === v.shade) throw new Error(`disputed ${n} shares a shade with ${m}`);
+    }
+  }
   const tiers = [0, 1, 2, 3, 4].map((t) => worldCodes.filter((c) => meta[c].labelTier === t));
   log(`\nLabel tiers (7 largest / next 15 / next 30 / rest / very small): ${tiers.map((l) => l.length).join(' / ')}`);
   for (const t of [0, 1]) log(`  tier ${t + 1}: ${tiers[t].map((c) => meta[c].short).join(', ')}`);
@@ -520,6 +548,7 @@ async function main() {
 
   log(`\nShades (countries without teachers): ${byShade.map((l) => l.length).join(' / ')}`);
   log(`  fourth shade, where three can't keep neighbours apart: ${byShade[3].join(' ') || 'none'}`);
+  log(`  disputed areas (shades): ${[...disputedShade].map(([n, v]) => `${n} ${v.shade}`).join(', ')}`);
 
   log('\nCities per country (selected):');
   for (const c of REPORT_CITY_COUNTS) log(`  ${c}: ${counts[c] ?? 0}`);

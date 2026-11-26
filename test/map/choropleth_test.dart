@@ -26,10 +26,9 @@ void main() {
   test('"Clear sky": the exact colours, no ISP brand colours', () {
     expect(p.ocean, const Color(0xFFD6E6F5));
     expect(p.shades, const [
-      Color(0xFF93AFD3), Color(0xFF9CB6D8), Color(0xFF8AA8CF), Color(0xFF83A1CB), // ~5% darker
+      Color(0xFF89A6CC), Color(0xFF92ADD1), Color(0xFF809FC8), Color(0xFF7998C4), // ~10% darker
     ]);
     expect(p.active, const Color(0xFF2F5596));
-    expect(p.disputed, const Color(0xFFB5BFCC));
     expect(p.online, const Color(0xFF22C55E));
     expect(p.tackHead, const Color(0xFFE0393E));
     expect(p.fillFor(hasTeachers: true, shade: 2), p.active);
@@ -37,7 +36,7 @@ void main() {
 
     const brand = [Color(0xFF003E6D), Color(0xFFF9B625), Color(0xFF3EB1C8), Color(0xFFDD7D1B)];
     final all = [
-      p.ocean, ...p.shades, p.active, p.disputed, p.border, p.regionLine(0).$1, p.river,
+      p.ocean, ...p.shades, p.active, p.border, p.regionLine(0).$1, p.river,
       p.pressed, p.selectedOutline, p.selectedHalo, p.bubble, p.bubbleText, p.bubbleOutline,
       p.bubbleShadow, p.online, p.tackHead, p.tackShade, p.tackHighlight, p.tackCap, p.needle,
       p.needleEdge, p.tackShadow, p.labelDark, p.labelDarkHalo, p.labelLight, p.labelLightHalo,
@@ -63,6 +62,10 @@ void main() {
       expect(_contrast(p.labelDark, shade), greaterThan(4.5), reason: 'name on $shade');
     }
     expect(_contrast(p.labelLight, p.active), greaterThan(4.5), reason: 'name on #2F5596');
+    // countries with teachers still clearly stand out from the darkest land
+    for (final shade in p.shades) {
+      expect(_contrast(p.active, shade), greaterThan(2.3), reason: '#2F5596 on $shade');
+    }
   });
 
   test('neighbouring countries never share a shade', () {
@@ -113,7 +116,7 @@ void main() {
     ));
     await tester.pump();
     // with no numbers the map opens on Europe, where no giant is: names come with zooming
-    // in (or out, to the giants)
+    // in (or out, to the opening names)
     final camera = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!;
     camera.value = MapCamera.fit(Offset.zero & g.size, const Size(800, 600),
         minScale: MapCamera.minScale(const Size(800, 600), g.size));
@@ -129,6 +132,21 @@ void main() {
     expect(names, contains('RUSSIA'));
     expect(overlay.lastLayout!.bubbles, isEmpty);
     expect(overlay.lastLayout!.cityPins, isEmpty);
+  });
+
+  test('disputed areas: ordinary land, a shade no neighbouring country has; no grey', () {
+    expect(g.disputed.length, greaterThan(20));
+    final names = {for (final d in g.disputed) d.name};
+    expect(names, containsAll(['Crimea', 'W. Sahara', 'Jammu and Kashmir', 'N. Cyprus', 'Transnistria']));
+    for (final d in g.disputed) {
+      // (that no neighbouring country shares it is checked by the map build)
+      expect(d.shade, inInclusiveRange(0, 3), reason: d.name);
+    }
+    final crimea = g.disputed.firstWhere((d) => d.name == 'Crimea');
+    expect(crimea.shade, isNot(g.countries['UA']!.shade));
+    expect(crimea.shade, isNot(g.countries['RU']!.shade));
+    final ws = g.disputed.firstWhere((d) => d.name == 'W. Sahara');
+    expect(ws.shade, isNot(g.countries['MA']!.shade));
   });
 
   testWidgets('every country with teachers gets #2F5596, whatever the number', (tester) async {
@@ -198,5 +216,8 @@ void main() {
       final c = g.countries[code]!;
       expect(near(c.label), contains(p.shades[c.shade]), reason: '$code, shade ${c.shade}');
     }
+    // a disputed area: land in its own shade, not grey
+    final crimea = g.disputed.firstWhere((d) => d.name == 'Crimea');
+    expect(near(crimea.detail.getBounds().center), contains(p.shades[crimea.shade]));
   });
 }

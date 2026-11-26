@@ -49,7 +49,8 @@ class WorldMapView extends StatefulWidget {
   final double topInset;
   final double legendInset;
 
-  /// Called with the tapped country's code, or null for ocean / disputed areas.
+  /// Called with the tapped country's code, or null for the ocean (a tap on a disputed
+  /// area does nothing).
   final ValueChanged<String?> onTapCountry;
 
   /// A city pin was tapped: its country and city.
@@ -284,8 +285,10 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       pin.isCluster ? _openCluster(pin) : _select(pin.members.single.code);
       return;
     }
-    // a tap on a region is a tap on its country
-    _select(hitTestCountry(_g, MapCamera.toMap(m, d.localPosition)));
+    // a tap on a region is a tap on its country; on a disputed area, nothing happens
+    final point = MapCamera.toMap(m, d.localPosition);
+    if (isDisputedAt(_g, point)) return;
+    _select(hitTestCountry(_g, point));
   }
 
   /// Zooms to a cluster's countries, at least far enough that it comes apart.
@@ -429,7 +432,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       final camera = _camera!;
       _overlay!
         ..worldScale = _minScale // thresholds for city pins
-        // names: only the giants up to the zoom the map opens with
+        // names: only the big ones (openingNames) up to the zoom the map opens with
         ..openingScale = MapCamera.scaleOf(_initialView());
       // decide the names once the camera and the overlay are ready, and again whenever
       // what they depend on changes (not on every frame)

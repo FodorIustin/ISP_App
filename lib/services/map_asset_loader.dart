@@ -57,8 +57,9 @@ class _RawCountry {
 }
 
 class _RawDisputed {
-  _RawDisputed(this.name, this.shape);
+  _RawDisputed(this.name, this.shade, this.shape);
   final String name;
+  final int shade;
   final _RawShape shape;
 }
 
@@ -157,6 +158,7 @@ _Raw _decode(
     for (final w in wd.cast<Map<String, dynamic>>())
       _RawDisputed(
         w['name'] as String,
+        w['shade'] as int? ?? 0,
         _RawShape(
           _rings(w['p'] as List, wq),
           _rings((detailByName[w['name']] ?? w)['p'] as List,
@@ -219,6 +221,7 @@ MapGeometry _build(_Raw raw) {
         final detail = _path(d.shape.detail);
         return MapDisputedShape(
           name: d.name,
+          shade: d.shade,
           bbox: detail.getBounds(),
           world: _path(d.shape.world),
           detail: detail,

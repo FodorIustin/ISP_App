@@ -85,9 +85,10 @@ class WorldMapPainter extends CustomPainter {
     }
     canvas.drawPath(geometry.lakes, fill..color = palette.ocean);
 
-    // grey areas go over the regions and the water too
-    fill.color = palette.disputed;
+    // disputed areas: ordinary land in a shade of their own, over the regions and the
+    // water too (they belong to no country's regions)
     for (final d in geometry.disputed) {
+      fill.color = palette.fillFor(hasTeachers: false, shade: d.shade);
       canvas.drawPath(useDetail ? d.detail : d.world, fill);
     }
     stroke

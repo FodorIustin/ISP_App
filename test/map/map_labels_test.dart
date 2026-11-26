@@ -233,8 +233,6 @@ void main() {
       }
     });
 
-    // the 7 largest on our map
-    const giants = {'RUSSIA', 'CANADA', 'GREENLAND', 'USA', 'CHINA', 'BRAZIL', 'AUSTRALIA'};
     Matrix4 at(String code, double times) =>
         MapCamera.centreOn(g.countries[code]!.label, minScale * times, screen);
 
@@ -251,12 +249,14 @@ void main() {
     MapOverlay opened(Map<String, CountryStats> stats) =>
         overlayOf(stats)..openingScale = MapCamera.scaleOf(opening(stats));
 
-    test('the opening view, and any zoom-out from it: only the giants', () {
+    test('the opening view, and any zoom-out from it: only the opening names', () {
       final sample = SampleMapStatsRepository.sample;
       final o = opened(sample);
       final start = opening(sample);
       Set<String> codes(MapOverlayLayout l) => {for (final x in l.labels) x.code};
-      const giantCodes = {'RU', 'CA', 'GL', 'US', 'CN', 'BR', 'AU'};
+      const giantCodes = MapOverlay.openingNames;
+      expect(giantCodes, containsAll(['RU', 'IN', 'KZ', 'DZ', 'SD', 'ZA', 'SA', 'IR', 'AR', 'MX', 'ID']));
+      expect(giantCodes.intersection({'CD', 'ML'}), isEmpty, reason: 'never DR Congo or Mali');
       final atStart = codes(layout(o, start));
       expect(giantCodes, containsAll(atStart), reason: 'at the opening view: $atStart');
       for (final out in [0.8, 0.5, 0.3]) {
@@ -269,8 +269,9 @@ void main() {
       final w = codes(layout(o, world));
       expect(w, containsAll(['RU', 'CA']));
       expect(giantCodes, containsAll(w));
-      expect({for (final c in g.countries.values) if (c.labelTier == 0) c.shortName.toUpperCase()},
-          giants);
+      // DR Congo and Mali come once zoomed in, like any other country
+      expect(o.labelEligible('CD', MapCamera.scaleOf(start), null, screen.width), isFalse);
+      expect(o.labelEligible('CD', 2.4, null, screen.width), isTrue);
     });
 
     test('beyond the opening zoom: a name once its main landmass is 18% of the screen width', () {

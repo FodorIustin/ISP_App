@@ -18,7 +18,8 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done |
 | 11 | Final spec: region line mesh, label tiers and anchors (see "Map design spec (final)") | done |
 | 12 | Labels at the visual centre, Montserrat, tiers by map area; a pin for every city | done |
-| 13 | Names: giants at the opening view, then by width on screen; sizes; region density; darker land | done (for review) |
+| 13 | Names: giants at the opening view, then by width on screen; sizes; region density; darker land | done |
+| 14 | Darker land again; more names at the opening view; disputed areas as land | done (for review) |
 
 ## Before release
 
@@ -38,7 +39,7 @@ Not verified yet; each must be done before real users get the map:
 
 1. The sensitive-country list (`config/mapPrivacy.sensitiveCountries`). Until it is
    written, no country is treated as sensitive.
-2. The rule for grey (disputed) areas, and the exception that keeps Taiwan and Kosovo
+2. The rule for disputed areas (now drawn as land of their own), and the exception that keeps Taiwan and Kosovo
    as normal countries (`ALWAYS_COUNTRY` in the build script).
 3. When to remove the old Live tab and its 60-second polling.
 4. Counting only approved users once approval exists (`countsAsTeacher` in
@@ -66,7 +67,7 @@ for f in 50m/cultural/ne_50m_admin_0_countries \
   curl -sSLO "https://naciscdn.org/naturalearth/$f.zip"
   unzip -o -q "$(basename $f).zip" -d "$(basename $f)"
 done
-cd .. && node build_map_data.js   # prints sizes, grey areas, removed cities, mismatches
+cd .. && node build_map_data.js   # prints sizes, disputed areas, removed cities, mismatches
 cd ../.. && flutter test test/map # checks the assets still match the app
 ```
 
@@ -79,9 +80,9 @@ the new app build. `scripts/map/source/` and `scripts/map/node_modules/` are git
 Natural Earth 1:10m states/provinces → `assets/map/region_lines.json`: only the borders
 *between* regions of the same country (no coastlines, no country borders), one line mesh
 at two detail levels like the countries, built by `scripts/map/regions.mjs`. See "Map
-design spec (final)", A. No region names and no numbers per region, ever (privacy). Grey
-areas: a region at least half inside one is left out, and grey is drawn over the lines; the
-build prints every region left out.
+design spec (final)", A. No region names and no numbers per region, ever (privacy).
+Disputed areas: a region at least half inside one is left out, and the disputed area is
+drawn over the lines; the build prints every region left out.
 
 ### Look ("Clear sky")
 
@@ -89,17 +90,17 @@ Every colour, stroke and font of the map screen is in `lib/widgets/world_map_pal
 (`WorldMapPalette.clearSky`). On purpose this screen uses **no ISP brand colours** (no Gold,
 Orange or Teal on the map, sheet, legend or summary; a test checks it).
 
-- Sea and lakes `#D6E6F5`. Countries without teachers in close shades `#93AFD3`,
-  `#9CB6D8`, `#8AA8CF` (about 5% darker than at first; dark-navy names stay readable on
-  them, 5.4–6.9:1 before the halo), so neighbours stand apart; **every** country with teachers
-  `#2F5596`, whatever the number (the number is on its bubble). Grey (disputed) areas
-  `#B5BFCC`, no names, not tappable.
+- Sea and lakes `#D6E6F5`. Countries without teachers in close shades `#89A6CC`,
+  `#92ADD1`, `#809FC8` (about 10% darker than at first, same hue; dark-navy names stay
+  readable on them, 4.9–6.2:1 before the halo), so neighbours stand apart; **every**
+  country with teachers `#2F5596`, whatever the number (the number is on its bubble), which
+  stands out from them at 2.5–3.2:1. No grey: see "Map design spec (final)", D.
 - Shades are computed once by the build script (`scripts/map/shades.mjs`, a `shade` per
   country in `world.json`): neighbours = countries sharing a border in the detail outlines.
   Three shades can't do it for the whole world (11 groups of four countries all touching
   each other, e.g. Belgium, Germany, France, Luxembourg, and countries ringed by an odd
-  number of neighbours), so a fourth close shade `#83A1CB` is used where three can't:
-  17 of 236 countries. A test recomputes the neighbours and checks no two share a shade.
+  number of neighbours), so a fourth close shade `#7998C4` is used where three can't:
+  18 of 236 countries. A test recomputes the neighbours and checks no two share a shade.
 - Borders and region borders: see "Map design spec (final)", A. Rivers (zoomed in): the
   sea colour at 80%. Widths stay the same on screen at any zoom.
 - Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
@@ -176,8 +177,11 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
    the visible area, never shifted to fit the screen.
 2. Which labels show:
    - at the view the map opens with (it fits the countries with teachers), and at any
-     zoom-out from it, only these may show, when on screen: RUSSIA, CHINA, CANADA, USA,
-     GREENLAND, BRAZIL, AUSTRALIA (the 7 largest on our map). Nothing else;
+     zoom-out from it, only these may show, when on screen (`MapOverlay.openingNames`):
+     Russia, Canada, USA, Greenland, Brazil, Australia, China, India, Kazakhstan, Algeria,
+     Sudan, South Africa, Saudi Arabia, Iran, Argentina, Mexico, Indonesia. Never DR Congo
+     or Mali at the opening view (they appear normally once zoomed in). The overlap rule
+     still applies, so some may hide if they'd collide. Nothing else;
    - other countries appear only after zooming in from the opening view, by how big they
      are ON SCREEN: a country's name shows once the on-screen width of its main landmass
      reaches ~18% of the screen width;
@@ -218,10 +222,24 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
 4. "Other cities" counts only teachers who chose "Other / prefer not to say" (and, if
    ISP raises `minCityCount`, those in smaller cities).
 
+### D. Disputed areas
+
+No grey areas. Disputed areas (Crimea, Donetsk/Luhansk, Transnistria, Western Sahara,
+Kashmir, Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are drawn as ordinary land:
+- in a land shade of their own, by the normal shade rule (never the same shade as a
+  neighbouring country, so none looks like part of the country next to it; using the
+  shade of the country they touch most would have put Crimea in Russia's colour). Where
+  disputed pieces crowd together (Kashmir) two may share a shade, never with a country;
+- with their own thin border, like a country border;
+- no label; not tappable (a tap does nothing, not even closing a selection);
+- never attached to any country's selection, outline or counts.
+There is no grey colour in the theme or the legend. Cities inside these areas stay out of
+the city lists, as before.
+
 ### How it is implemented
 
-- **Giants**: `labelTier` 0 in `world.json` (the build ranks countries by the projected area
-  of their largest polygon; the first 7). The other tiers are no longer used for names.
+- **Opening names**: `MapOverlay.openingNames` (by hand). `labelTier` in `world.json` is
+  no longer used for names.
 - **Opening zoom**: `MapOverlay.openingScale`, set by the map from its first view.
   Decisions: every quarter octave of zoom from it and where city pins appear (3.5×),
   and when the map comes to rest.
@@ -231,7 +249,7 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
 - **Decisions**: at each zoom step, when the map comes
   to rest after a gesture or a flight, and when the selection or the numbers change. Then:
   every candidate whose box lies fully inside the free part of the screen, in priority
-  order (selected, then giants, then by width on screen), unless it would
+  order (selected, then the opening names, then by width on screen), unless it would
   overlap a label already chosen, a bubble or a pin. The selected country's name always
   shows (only cut off is hidden), even over its own pins; pills keep clear of names.
 - **Bubbles**: a country's bubble sits on the same point as its name; while the country

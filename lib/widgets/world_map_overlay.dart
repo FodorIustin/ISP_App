@@ -291,7 +291,7 @@ class MapOverlay {
   List<LabelChoice> get labels => _labels;
 
   /// The zoom the map opened with (it fits the countries with teachers). Up to it, and at
-  /// any zoom-out from it, only the giants are named. Defaults to [worldScale].
+  /// any zoom-out from it, only [openingNames] are named. Defaults to [worldScale].
   double? openingScale;
 
   double get _opening => openingScale ?? worldScale;
@@ -300,21 +300,27 @@ class MapOverlay {
   /// screen's width.
   static const double namesFromWidth = 0.18;
 
-  /// The giants: the 7 largest on our map (labelTier 0 from the map build): Russia,
-  /// Canada, Greenland, USA, China, Brazil, Australia.
-  bool isGiant(String code) => geometry.countries[code]?.labelTier == 0;
+  /// The names allowed at the opening view (and zoomed out from it), when on screen: the
+  /// big countries, chosen by hand. Never DR Congo or Mali there (they come normally
+  /// once zoomed in).
+  static const Set<String> openingNames = {
+    'RU', 'CA', 'US', 'GL', 'BR', 'AU', 'CN', 'IN', 'KZ', 'DZ', 'SD', 'ZA', 'SA', 'IR', 'AR',
+    'MX', 'ID',
+  };
+
+  bool isOpeningName(String code) => openingNames.contains(code);
 
   /// Width of [code]'s main landmass on screen, as a share of [screenWidth].
   double widthShare(String code, double scale, double screenWidth) =>
       (geometry.countries[code]?.focus.width ?? 0) * scale / screenWidth;
 
   /// Whether [code]'s name may show at [scale] (it still needs room): up to the opening
-  /// zoom only the giants; beyond it, any country whose main landmass is at least
-  /// [namesFromWidth] of the screen width (giants too). The selected country always.
+  /// zoom only [openingNames]; beyond it, those and any country whose main landmass is at
+  /// least [namesFromWidth] of the screen width. The selected country always.
   bool labelEligible(String code, double scale, String? selected, double screenWidth) {
     if (code == selected) return true;
-    if (scale <= _opening * 1.02) return isGiant(code);
-    return isGiant(code) || widthShare(code, scale, screenWidth) >= namesFromWidth;
+    if (scale <= _opening * 1.02) return isOpeningName(code);
+    return isOpeningName(code) || widthShare(code, scale, screenWidth) >= namesFromWidth;
   }
 
   /// The zoom steps at which names are decided again: every quarter octave from the
@@ -347,8 +353,8 @@ class MapOverlay {
   /// City names in the pills: Inter Medium 11 pt.
   static const double cityNameSize = 11;
 
-  /// Chooses the names to show for camera [m], in priority order (selected, giants, then
-  /// by width on screen). A name is left out if its box would stick out of [visible] or
+  /// Chooses the names to show for camera [m], in priority order (selected, the opening
+  /// names, then by width on screen). A name is left out if its box would stick out of [visible] or
   /// overlap a chosen name or anything in [occupied] (bubbles, pins). Each name sits on
   /// its country's fixed point (just below the country's own bubble, if it has one
   /// there). Returns the names that appear, and remembers which disappear, for the fade.
@@ -362,7 +368,7 @@ class MapOverlay {
       for (final (pin, _) in bubbles)
         if (!pin.isCluster) pin.members.single.code: pin,
     };
-    int rank(MapCountryShape c) => c.code == selected ? 0 : (isGiant(c.code) ? 1 : 2);
+    int rank(MapCountryShape c) => c.code == selected ? 0 : (isOpeningName(c.code) ? 1 : 2);
     final order = [
       for (final c in _bySize)
         if (labelEligible(c.code, scale, selected, screenWidth)) c,

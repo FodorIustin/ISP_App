@@ -17,17 +17,14 @@ class WorldMapPalette {
   /// (scripts/map/shades.mjs), so neighbours never share one. Three shades; the fourth
   /// only where three can't keep neighbours apart (about 17 of 236 countries).
   List<Color> get shades => const [
-        Color(0xFF93AFD3),
-        Color(0xFF9CB6D8),
-        Color(0xFF8AA8CF),
-        Color(0xFF83A1CB),
+        Color(0xFF89A6CC),
+        Color(0xFF92ADD1),
+        Color(0xFF809FC8),
+        Color(0xFF7998C4),
       ];
 
   /// Every country with ISP teachers, whatever their number (the bubble has the number).
   Color get active => const Color(0xFF2F5596);
-
-  /// Grey (disputed) areas: no names, not tappable.
-  Color get disputed => const Color(0xFFB5BFCC);
 
   /// Country borders: white 80%, always.
   Color get border => const Color(0xCCFFFFFF);

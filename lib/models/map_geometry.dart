@@ -23,7 +23,9 @@ class MapGeometry {
   /// ISO alpha-2 code → shape (236 countries; Kosovo is XK).
   final Map<String, MapCountryShape> countries;
 
-  /// Grey areas drawn on top of the countries; never tappable.
+  /// Disputed areas (Crimea, Kashmir, Western Sahara…): drawn on top of the countries as
+  /// ordinary land in a shade of their own, with their own border; no name, never
+  /// tappable, never part of any country's selection, outline or numbers.
   final List<MapDisputedShape> disputed;
 
   /// ISO code → the cities a teacher can pick (assets/map/cities.json).
@@ -105,12 +107,16 @@ class MapCountryShape {
 class MapDisputedShape {
   const MapDisputedShape({
     required this.name,
+    this.shade = 0,
     required this.bbox,
     required this.world,
     required this.detail,
   });
 
   final String name;
+
+  /// Its land shade (0–3), never the same as a neighbouring country's.
+  final int shade;
   final Rect bbox;
   final Path world;
   final Path detail;

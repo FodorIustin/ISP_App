@@ -115,6 +115,22 @@ void main() {
     expect(container.read(mapSelectionProvider).country, 'BG');
   });
 
+  testWidgets('a tap on a disputed area does nothing', (tester) async {
+    await pumpMap(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    final body = tester.getRect(find.byType(InteractiveViewer));
+    await lookAt(tester, 'UA');
+    final crimea = MapProjection.project(34.2, 45.2);
+    await tapMap(tester, MapCamera.toScreen(camera(tester), crimea) + body.topLeft);
+    expect(container.read(mapSelectionProvider).country, isNull, reason: 'nothing selected');
+    // with a country selected, it stays selected
+    container.read(mapSelectionProvider.notifier).selectCountry('RO');
+    await tester.pumpAndSettle();
+    await lookAt(tester, 'UA');
+    await tapMap(tester, MapCamera.toScreen(camera(tester), crimea) + body.topLeft);
+    expect(container.read(mapSelectionProvider).country, 'RO');
+  });
+
   testWidgets('region borders: every country, every zoom; stronger zoomed in', (tester) async {
     await pumpMap(tester);
     WorldMapPainter land() => tester
