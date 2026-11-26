@@ -3,7 +3,7 @@
 //   presence/{uid}              private: { online, lastChanged, countryCode }
 //   mapStatsPrivate/{code}      private: { teachers, online, cities: {cityId: n}, publicSig }
 //   mapStats/{code}             public (signed-in users read it): what logic.derivePublic allows
-//   config/mapPrivacy           private: { sensitiveCountries: [], minCityCount: 3 }
+//   config/mapPrivacy           private: { sensitiveCountries: [], minCityCount: 1 }
 //
 // None of the private ones can be read by the app (firestore.rules).
 'use strict';

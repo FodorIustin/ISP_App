@@ -238,68 +238,114 @@ void main() {
     Matrix4 at(String code, double times) =>
         MapCamera.centreOn(g.countries[code]!.label, minScale * times, screen);
 
-    test('world view: only the 7 largest; more names at 2×, 3.5×, 5×, 7×', () {
-      final none = overlayOf(const {});
-      final atWorld = names(layout(none, world));
-      expect(atWorld, isNotEmpty);
-      expect(giants, containsAll(atWorld));
-      expect(atWorld, containsAll(['RUSSIA', 'CHINA', 'CANADA']));
-      expect(atWorld, isNot(contains('KAZAKHSTAN')));
+    /// The view the map opens with: it fits the countries with teachers (as WorldMapView).
+    Matrix4 opening(Map<String, CountryStats> stats) {
+      Rect? box;
+      for (final code in stats.keys) {
+        final f = g.countries[code]!.focus;
+        box = box == null ? f : box.expandToInclude(f);
+      }
+      return MapCamera.fit(box!, screen.size, padding: const EdgeInsets.all(24), minScale: minScale);
+    }
+
+    MapOverlay opened(Map<String, CountryStats> stats) =>
+        overlayOf(stats)..openingScale = MapCamera.scaleOf(opening(stats));
+
+    test('the opening view, and any zoom-out from it: only the giants', () {
+      final sample = SampleMapStatsRepository.sample;
+      final o = opened(sample);
+      final start = opening(sample);
+      Set<String> codes(MapOverlayLayout l) => {for (final x in l.labels) x.code};
+      const giantCodes = {'RU', 'CA', 'GL', 'US', 'CN', 'BR', 'AU'};
+      final atStart = codes(layout(o, start));
+      expect(giantCodes, containsAll(atStart), reason: 'at the opening view: $atStart');
+      for (final out in [0.8, 0.5, 0.3]) {
+        final t = start.getTranslation();
+        final m = Matrix4.diagonal3Values(MapCamera.scaleOf(start) * out, MapCamera.scaleOf(start) * out, 1)
+          ..setTranslationRaw(t.x * out, t.y * out, 0);
+        expect(giantCodes, containsAll(codes(layout(o, m))), reason: 'zoomed out ×$out');
+      }
+      // the world view (a zoom-out too): the giants on screen
+      final w = codes(layout(o, world));
+      expect(w, containsAll(['RU', 'CA']));
+      expect(giantCodes, containsAll(w));
       expect({for (final c in g.countries.values) if (c.labelTier == 0) c.shortName.toUpperCase()},
           giants);
+    });
 
-      // the tiers shown at each zoom (× the world view): giants 0, large 1, medium 2, small 3
-      Set<int> tiers(String code, double times) => {
-            for (final l in layout(none, at(code, times)).labels) g.countries[l.code]!.labelTier,
-          };
-      for (final code in ['DE', 'RO', 'US', 'BR', 'IN', 'NG']) {
-        expect(tiers(code, 1.6).every((t) => t <= 0), isTrue, reason: '$code 1.6×');
-        expect(tiers(code, 3).every((t) => t <= 1), isTrue, reason: '$code 3×');
-        expect(tiers(code, 4.5).every((t) => t <= 2), isTrue, reason: '$code 4.5×');
-        expect(tiers(code, 6).every((t) => t <= 3), isTrue, reason: '$code 6×');
+    test('beyond the opening zoom: a name once its main landmass is 18% of the screen width', () {
+      final o = opened(SampleMapStatsRepository.sample);
+      final width = g.countries['DE']!.focus.width;
+      double scaleFor(double share) => share * screen.width / width;
+      // (the opening zoom here is below these)
+      expect(o.labelEligible('DE', scaleFor(0.17), null, screen.width), isFalse);
+      expect(o.labelEligible('DE', scaleFor(0.19), null, screen.width), isTrue);
+      // ISP teachers don't change it; the selected country always
+      expect(o.labelEligible('RO', scaleFor(0.05), null, screen.width), isFalse);
+      expect(o.labelEligible('MD', minScale, 'MD', screen.width), isTrue);
+    });
+
+    test('size by width on screen: 12 → 14 → 17 → 21 pt (watermark)', () {
+      final s12 = MapOverlay.labelStyleFor(0.2);
+      expect([s12.size, s12.upper, s12.weight], [12, false, FontWeight.w600]);
+      final s14 = MapOverlay.labelStyleFor(0.35);
+      expect([s14.size, s14.upper, s14.spacing, s14.weight], [14, true, 1.2, FontWeight.w700]);
+      final s17 = MapOverlay.labelStyleFor(0.5);
+      expect([s17.size, s17.upper, s17.spacing], [17, true, 2]);
+      final s21 = MapOverlay.labelStyleFor(0.8);
+      expect([s21.size, s21.upper, s21.spacing, s21.opacity], [21, true, 3.5, 0.85]);
+      // with city pins on screen never under 14 pt; capitals from 14 pt
+      expect(MapOverlay.labelStyleFor(0.2, withPins: true).size, 14);
+      for (final share in [0.1, 0.2, 0.3, 0.5, 0.8]) {
+        final look = MapOverlay.labelStyleFor(share);
+        if (look.size >= 14) expect(look.upper, isTrue);
       }
-      expect(tiers('DZ', 2.2), contains(1));
-      expect(tiers('DE', 4), contains(2));
-      expect(tiers('RO', 6), contains(3));
-      expect(tiers('LU', 9), contains(4));
     });
 
-    test('countries with teachers one step earlier; the selected country always', () {
-      // Romania: from its tier's zoom; with teachers, from the tier before's
-      final t = g.countries['RO']!.labelTier;
-      expect(t, greaterThan(1));
-      final from = MapOverlay.tierFrom;
-      final ro = overlayOf({'RO': country('RO', 5)});
-      final none = overlayOf(const {});
-      expect(none.labelEligible('RO', minScale * from[t], null), isTrue);
-      expect(none.labelEligible('RO', minScale * from[t] * 0.9, null), isFalse);
-      expect(ro.labelEligible('RO', minScale * from[t - 1], null), isTrue);
-      expect(ro.labelEligible('RO', minScale * from[t - 1] * 0.9, null), isFalse);
-      // a small country, selected at world view
-      expect(none.labelEligible('MD', minScale, 'MD'), isTrue);
-      expect(none.labelEligible('MD', minScale, null), isFalse);
-      expect(names(layout(overlayOf(const {}), at('MD', 1.2), selected: 'MD')),
-          contains('Moldova'));
+    test('a country name is always at least 3 pt larger than city names at the same zoom', () {
+      final o = opened(SampleMapStatsRepository.sample);
+      var checked = 0;
+      for (final code in ['RO', 'BG', 'UA', 'PL', 'AL']) {
+        for (var z = minScale; z < 40; z *= 1.3) {
+          final l = layout(o, MapCamera.centreOn(g.countries[code]!.label, z, screen));
+          if (l.pills.isEmpty) continue;
+          for (final pill in l.pills) {
+            expect((pill.name.text! as TextSpan).style!.fontSize, MapOverlay.cityNameSize);
+            expect((pill.name.text! as TextSpan).style!.fontWeight, FontWeight.w500);
+          }
+          for (final label in l.labels) {
+            final size = (label.painter.text! as TextSpan).style!.fontSize!;
+            expect(size, greaterThanOrEqualTo(MapOverlay.cityNameSize + 3), reason: label.text);
+            checked++;
+          }
+        }
+      }
+      expect(checked, greaterThan(10));
     });
 
-    test('short names; fixed size per country, Montserrat', () {
-      final none = overlayOf(const {});
-      final l = layout(none, world);
-      TextStyle styleOf(String text, MapOverlayLayout l) =>
-          (l.labels.firstWhere((x) => x.text == text).painter.text! as TextSpan).style!;
-      final russia = styleOf('RUSSIA', l);
-      expect([russia.fontSize, russia.letterSpacing, russia.fontWeight, russia.fontFamily],
-          [16, 2, FontWeight.w700, 'Montserrat']);
+    test('a pill flips to the other side of its pin, or hides, rather than cover a name', () {
+      final o = opened(SampleMapStatsRepository.sample);
+      for (var z = 1.0; z < 30; z *= 1.4) {
+        final l = layout(o, MapCamera.centreOn(g.countries['RO']!.label, z, screen),
+            selected: 'RO');
+        for (final pill in l.pills) {
+          for (final label in l.labels) {
+            expect(pill.box.overlaps(label.box), isFalse, reason: '${pill.pin.city.name} on ${label.text}');
+          }
+        }
+        // the pins stay, pill or not
+        final m = MapCamera.centreOn(g.countries['RO']!.label, z, screen);
+        final onScreen = SampleMapStatsRepository.sample['RO']!.cities!.keys
+            .where((id) => screen.inflate(40).contains(MapCamera.toScreen(m, g.city('RO', id)!.position)));
+        expect(l.cityPins.where((p) => p.$1.code == 'RO').length, onScreen.length);
+      }
+    });
+
+    test('short names; Montserrat', () {
+      final l = layout(opened(SampleMapStatsRepository.sample), world);
+      final russia = (l.labels.firstWhere((x) => x.text == 'RUSSIA').painter.text! as TextSpan).style!;
+      expect([russia.fontFamily, russia.fontWeight], ['Montserrat', FontWeight.w700]);
       expect(names(l), isNot(contains("PEOPLE'S REPUBLIC OF CHINA")));
-      // the same size however far in
-      expect(styleOf('RUSSIA', layout(none, at('RU', 3))).fontSize, 16);
-      final dz = styleOf('ALGERIA', layout(none, at('DZ', 3)));
-      expect([dz.fontSize, dz.letterSpacing, dz.fontWeight], [13, 1.2, FontWeight.w700]);
-      final medium = g.countries.values.firstWhere((c) => c.labelTier == 2 && c.code == 'DE');
-      final de = styleOf(medium.shortName, layout(none, at('DE', 5)));
-      expect([de.fontSize, de.fontWeight], [12, FontWeight.w600]);
-      expect(styleOf('Romania', layout(none, at('RO', 8))).fontSize, 11);
-      expect(styleOf('Romania', layout(none, at('RO', 20))).fontSize, 11, reason: 'never grows');
       for (final (code, short) in [
         ('US', 'USA'), ('CN', 'China'), ('BA', 'Bosnia'), ('MK', 'N. Macedonia'),
         ('CD', 'DR Congo'), ('CZ', 'Czechia'),
@@ -310,7 +356,7 @@ void main() {
 
     test('a name stays glued to its point while panning, and only changes at a decision', () {
       final none = overlayOf(const {});
-      final m = at('DE', 2.5);
+      final m = at('DE', 5);
       final before = layout(none, m);
       expect(before.labels, isNotEmpty);
       final t = m.getTranslation();

@@ -17,10 +17,10 @@ class WorldMapPalette {
   /// (scripts/map/shades.mjs), so neighbours never share one. Three shades; the fourth
   /// only where three can't keep neighbours apart (about 17 of 236 countries).
   List<Color> get shades => const [
-        Color(0xFF9DB8DA),
-        Color(0xFFA6BFDE),
-        Color(0xFF94B1D6),
-        Color(0xFF8DAAD2),
+        Color(0xFF93AFD3),
+        Color(0xFF9CB6D8),
+        Color(0xFF8AA8CF),
+        Color(0xFF83A1CB),
       ];
 
   /// Every country with ISP teachers, whatever their number (the bubble has the number).

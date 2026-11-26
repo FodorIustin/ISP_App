@@ -81,8 +81,8 @@ class _Raw {
   final Map<String, List<_RawCity>> cities;
   final List<Float32List> lakes;
   final List<Float32List> rivers;
-  final Map<String, List<Float32List>> regionLinesWorld;
-  final Map<String, List<Float32List>> regionLinesDetail;
+  final Map<String, Map<int, List<Float32List>>> regionLinesWorld;
+  final Map<String, Map<int, List<Float32List>>> regionLinesDetail;
   final Set<String> regionLineCountries;
 }
 
@@ -110,9 +110,12 @@ _Raw _decode(
     String worldSrc, String detailSrc, String citiesSrc, String waterSrc, String regionLinesSrc) {
   final regionLines = jsonDecode(regionLinesSrc) as Map<String, dynamic>;
   final rq = (regionLines['q'] as num).toDouble();
-  Map<String, List<Float32List>> regionLevel(String level) => {
+  Map<String, Map<int, List<Float32List>>> regionLevel(String level) => {
         for (final e in (regionLines[level] as Map<String, dynamic>).entries)
-          e.key: [for (final l in e.value as List) decodeDeltas(l as List, rq)],
+          e.key: {
+            for (final b in (e.value as Map<String, dynamic>).entries)
+              int.parse(b.key): [for (final l in b.value as List) decodeDeltas(l as List, rq)],
+          },
       };
   final water = jsonDecode(waterSrc) as Map<String, dynamic>;
   List<Float32List> lines(String key) => [
@@ -236,13 +239,20 @@ MapGeometry _build(_Raw raw) {
     cities: cities,
     lakes: _path(raw.lakes),
     rivers: _path(raw.rivers, close: false),
-    // one path per country and level: the GPU then skips the countries off screen
+    // one path per country, size bucket and level: the GPU then skips the countries off
+    // screen, and the painter skips the buckets still too small to draw
     regionLines: {
       for (final code in raw.regionLineCountries)
-        code: (
-          world: _path(raw.regionLinesWorld[code] ?? const [], close: false),
-          detail: _path(raw.regionLinesDetail[code] ?? const [], close: false),
-        ),
+        code: {
+          for (final b in {
+            ...?raw.regionLinesWorld[code]?.keys,
+            ...?raw.regionLinesDetail[code]?.keys,
+          })
+            b: (
+              world: _path(raw.regionLinesWorld[code]?[b] ?? const [], close: false),
+              detail: _path(raw.regionLinesDetail[code]?[b] ?? const [], close: false),
+            ),
+        },
     },
     names: CountryNames(
       english: {for (final c in raw.countries) c.code: c.name},

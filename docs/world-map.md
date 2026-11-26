@@ -17,7 +17,8 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 9 | Palette "Evening Mediterranean", Inter, sheet and legend polish | done |
 | 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done |
 | 11 | Final spec: region line mesh, label tiers and anchors (see "Map design spec (final)") | done |
-| 12 | Labels at the visual centre, Montserrat, tiers by map area; a pin for every city | done (for review) |
+| 12 | Labels at the visual centre, Montserrat, tiers by map area; a pin for every city | done |
+| 13 | Names: giants at the opening view, then by width on screen; sizes; region density; darker land | done (for review) |
 
 ## Before release
 
@@ -88,15 +89,16 @@ Every colour, stroke and font of the map screen is in `lib/widgets/world_map_pal
 (`WorldMapPalette.clearSky`). On purpose this screen uses **no ISP brand colours** (no Gold,
 Orange or Teal on the map, sheet, legend or summary; a test checks it).
 
-- Sea and lakes `#D6E6F5`. Countries without teachers in close shades `#9DB8DA`,
-  `#A6BFDE`, `#94B1D6`, so neighbours stand apart; **every** country with teachers
+- Sea and lakes `#D6E6F5`. Countries without teachers in close shades `#93AFD3`,
+  `#9CB6D8`, `#8AA8CF` (about 5% darker than at first; dark-navy names stay readable on
+  them, 5.4–6.9:1 before the halo), so neighbours stand apart; **every** country with teachers
   `#2F5596`, whatever the number (the number is on its bubble). Grey (disputed) areas
   `#B5BFCC`, no names, not tappable.
 - Shades are computed once by the build script (`scripts/map/shades.mjs`, a `shade` per
   country in `world.json`): neighbours = countries sharing a border in the detail outlines.
   Three shades can't do it for the whole world (11 groups of four countries all touching
   each other, e.g. Belgium, Germany, France, Luxembourg, and countries ringed by an odd
-  number of neighbours), so a fourth close shade `#8DAAD2` is used where three can't:
+  number of neighbours), so a fourth close shade `#83A1CB` is used where three can't:
   17 of 236 countries. A test recomputes the neighbours and checks no two share a shade.
 - Borders and region borders: see "Map design spec (final)", A. Rivers (zoomed in): the
   sea colour at 80%. Widths stay the same on screen at any zoom.
@@ -154,6 +156,14 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
    opacity, ~0.6 px when zoomed into a country. Clearly visible on both the light land
    and the ISP blue `#2F5596`.
 5. Panning and zooming stay smooth with all region lines drawn.
+6. Density: a region's border is drawn only once that region is at least ~50 px across
+   on screen (the smaller of the two regions a line separates; "across" = the diagonal of
+   its box). Countries with many tiny regions (North Macedonia, Slovenia, Latvia,
+   Moldova…) never turn into a dense mesh. Large regions show early: the biggest Russian
+   ones already at the world view, most US states from about 10×, Romania's counties when
+   Romania is selected (87 of its 102 lines; the small Bucharest/Ilfov ones a little
+   later). This narrows 2. ("every zoom level"): small regions wait until they are big
+   enough.
 
 ### B. Country labels
 
@@ -164,16 +174,14 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
    of Siberia, USA in the middle of the lower 48, CANADA and CHINA centred. The label stays
    glued to that point while panning and zooming; its position is never recomputed from
    the visible area, never shifted to fit the screen.
-2. Which labels show: tiers by visible surface on OUR map (projected area of the largest
-   polygon), not by real area (`labelTier` in `world.json`), by zoom (× the world view,
-   the zoom at which the whole world fits the screen):
-   - tier 1, from full zoom-out: only the 7 largest on our map (Russia, Canada, Greenland,
-     USA, China, Brazil, Australia), only when on screen. Nothing else at full zoom-out;
-   - tier 2 (the next 15 by projected area): from ~2×;
-   - tier 3 (the next 30): from ~3.5×;
-   - tier 4 (the rest): from ~5×; very small countries from ~7×.
-   - The selected country always shows its name; countries with ISP teachers come at most
-     one tier earlier.
+2. Which labels show:
+   - at the view the map opens with (it fits the countries with teachers), and at any
+     zoom-out from it, only these may show, when on screen: RUSSIA, CHINA, CANADA, USA,
+     GREENLAND, BRAZIL, AUSTRALIA (the 7 largest on our map). Nothing else;
+   - other countries appear only after zooming in from the opening view, by how big they
+     are ON SCREEN: a country's name shows once the on-screen width of its main landmass
+     reaches ~18% of the screen width;
+   - the selected country always shows its name.
 3. No flicker: which labels are visible is decided only when the zoom crosses one of those
    steps or when a gesture ends, never on every frame while panning. Fade in/out ~150 ms.
    If two labels would overlap, the lower-priority one is hidden (decided at those same
@@ -181,19 +189,29 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
 4. Short names: Natural Earth NAME, not NAME_LONG/FORMAL: China (not "People's Republic of
    China"), USA, Bosnia, N. Macedonia, DR Congo, Czechia, etc.
 5. Font: country labels in Montserrat (SIL Open Font License), bundled in
-   `assets/fonts/montserrat/` (no package); everything else stays Inter. A fixed size per
-   country (labels don't grow with zoom):
-   - tier 1 (giants): Montserrat Bold, 16 pt, UPPERCASE, letter-spacing ~2;
-   - tier 2 (large): Montserrat Bold, 13 pt, UPPERCASE, letter-spacing ~1.2;
-   - tier 3 (medium): Montserrat SemiBold, 12 pt, normal case;
-   - tier 4 (small, and very small): Montserrat SemiBold, 11 pt, normal case.
+   `assets/fonts/montserrat/` (no package); everything else stays Inter.
+6. Hierarchy: country names always dominate city names. A country label's size follows
+   the on-screen width of its main landmass, in steps (decided only at zoom steps /
+   gesture end, never continuously):
+   - 18–30% of the screen width: Montserrat SemiBold 12 pt, normal case;
+   - 30–45%: Montserrat Bold 14 pt, UPPERCASE, letter-spacing ~1.2;
+   - 45–70%: Montserrat Bold 17 pt, UPPERCASE, letter-spacing ~2;
+   - ≥ 70% (zoomed into the country): Montserrat Bold 21 pt, UPPERCASE, letter-spacing
+     ~3.5, ~85% opacity, like a watermark under the pins.
+   City pill text: Inter Medium 11 pt, sentence case. A country label is always at least
+   3 pt larger than city text and always UPPERCASE from 14 pt: while city pins are on
+   screen, the 12 pt step becomes 14 pt (12 would be only 1 pt larger).
    Colour `#1B2A44` with a thin white halo on light land; white with a thin dark halo on
    `#2F5596`.
+7. The label stays at the country's fixed visual centre. If a city pill would overlap a
+   country label, the pill flips to the other side of its pin; if it still overlaps, only
+   that pill is hidden (the pin stays).
 
 ### C. City pins
 
-1. A push pin for every city with at least 1 teacher, when zoomed in (from 3.5×; the
-   selected country's from 1.5×).
+1. A push pin for every city with at least 1 teacher, when zoomed in (from 3.5× the world
+   view; the selected country's from 1.5×). A teacher who chose no city ("Other / prefer
+   not to say") has no pin: they count only in the country's total and "Other cities".
 2. The server decides which cities are published: `minCityCount` in `config/mapPrivacy`,
    1 by default (`functions/map/logic.js`). ISP can raise it later without an app update.
 3. Sensitive countries NEVER get city pins or city lists, whatever `minCityCount` is.
@@ -202,25 +220,26 @@ else (palette, bubbles, push pins, sheet, summary chip, legend) is as described 
 
 ### How it is implemented
 
-- **Tiers** (`labelTier` 0–4 in `world.json`, build script `LABEL_TIERS`): countries
-  ranked by the projected area of their largest polygon: the first 7 → 0, the next 15 →
-  1, the next 30 → 2, the rest → 3, or 4 when that polygon is under 150 map units² (78
-  very small countries: Luxembourg, Malta, Singapore…). Steps
-  (`MapOverlay.tierFrom`): 1×, 2×, 3.5×, 5×, 7×.
+- **Giants**: `labelTier` 0 in `world.json` (the build ranks countries by the projected area
+  of their largest polygon; the first 7). The other tiers are no longer used for names.
+- **Opening zoom**: `MapOverlay.openingScale`, set by the map from its first view.
+  Decisions: every quarter octave of zoom from it and where city pins appear (3.5×),
+  and when the map comes to rest.
 - **Short names** (`short` in `world.json`): Natural Earth NAME, with a few shorter
   forms: USA, Bosnia, N. Macedonia, DR Congo (`SHORT_NAMES` in the build script). Labels
   only; the sheet and the search keep the full English name.
-- **Decisions**: at each zoom step (also 3.5×, where city pins appear), when the map comes
+- **Decisions**: at each zoom step, when the map comes
   to rest after a gesture or a flight, and when the selection or the numbers change. Then:
   every candidate whose box lies fully inside the free part of the screen, in priority
-  order (selected, then tier, then countries with teachers, then size), unless it would
+  order (selected, then giants, then by width on screen), unless it would
   overlap a label already chosen, a bubble or a pin. The selected country's name always
   shows (only cut off is hidden), even over its own pins; pills keep clear of names.
 - **Bubbles**: a country's bubble sits on the same point as its name; while the country
   has its own bubble, the name hangs just below it (a fixed offset in points from the same
   anchor, so it still moves exactly with the map).
-- **Region lines**: one mesh in the asset (coarse 293 KB, detailed 895 KB), built at load
-  into a cached path per country and level (coarse below 1.2 px per map unit, detailed
+- **Region lines**: one mesh in the asset (coarse 298 KB, detailed 901 KB), each line in a
+  size bucket (half octaves of its smaller region's size), built at load into a cached
+  path per country, bucket and level; the painter skips buckets under ~50 px (coarse below 1.2 px per map unit, detailed
   above), so drawing skips the countries off screen: zoomed in, that rasterised about 4×
   faster than one path (16 vs 68 ms in the host test renderer). Opacity and width are
   interpolated between the world view (30%, 0.4 px) and 8× (55%, 0.6 px), in the zoom

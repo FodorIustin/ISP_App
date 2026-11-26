@@ -100,6 +100,7 @@ class LabelChoice {
     required this.painter,
     required this.anchor,
     required this.offset,
+    this.opacity = 1,
   });
 
   final String code;
@@ -108,12 +109,15 @@ class LabelChoice {
   final Offset anchor;
   final Offset offset;
 
-  PlacedLabel at(Matrix4 m, double opacity) => (
+  /// Below 1 for the large "watermark" name of a country zoomed into.
+  final double opacity;
+
+  PlacedLabel at(Matrix4 m, double fade) => (
         code: code,
         text: text,
         painter: painter,
         box: (MapCamera.toScreen(m, anchor) + offset) & painter.size,
-        opacity: opacity,
+        opacity: opacity * fade,
       );
 }
 
@@ -162,8 +166,9 @@ class MapOverlay {
 
   late final TextStyle bubbleStyle = palette.ui(12, FontWeight.w600, color: palette.bubbleText);
   late final TextStyle clusterStyle = palette.ui(13, FontWeight.w600, color: palette.bubbleText);
-  late final TextStyle pillNameStyle = palette.ui(12, FontWeight.w600);
-  late final TextStyle pillCountStyle = palette.ui(12, FontWeight.w600, color: palette.number);
+  late final TextStyle pillNameStyle = palette.ui(cityNameSize, FontWeight.w500);
+  late final TextStyle pillCountStyle =
+      palette.ui(cityNameSize, FontWeight.w600, color: palette.number);
 
   TextPainter text(String s, TextStyle style) => _texts[(s, style)] ??= TextPainter(
         text: TextSpan(text: s, style: style),
@@ -285,67 +290,86 @@ class MapOverlay {
   /// The names now chosen (tests).
   List<LabelChoice> get labels => _labels;
 
-  /// From which zoom (× the world view) each label tier shows: the 7 largest on our map
-  /// from the world view, the next 15 from 2×, the next 30 from 3.5×, the rest from 5×,
-  /// very small countries from 7×.
-  static const List<double> tierFrom = [1, 2, 3.5, 5, 7];
+  /// The zoom the map opened with (it fits the countries with teachers). Up to it, and at
+  /// any zoom-out from it, only the giants are named. Defaults to [worldScale].
+  double? openingScale;
 
-  /// The highest label tier shown at [scale] (a little tolerance, so the world view itself
-  /// counts).
-  int maxTierAt(double scale) {
-    final times = scale / worldScale * 1.02;
-    return tierFrom.where((s) => times >= s).length - 1;
+  double get _opening => openingScale ?? worldScale;
+
+  /// Beyond the opening zoom, a name shows once its main landmass is this share of the
+  /// screen's width.
+  static const double namesFromWidth = 0.18;
+
+  /// The giants: the 7 largest on our map (labelTier 0 from the map build): Russia,
+  /// Canada, Greenland, USA, China, Brazil, Australia.
+  bool isGiant(String code) => geometry.countries[code]?.labelTier == 0;
+
+  /// Width of [code]'s main landmass on screen, as a share of [screenWidth].
+  double widthShare(String code, double scale, double screenWidth) =>
+      (geometry.countries[code]?.focus.width ?? 0) * scale / screenWidth;
+
+  /// Whether [code]'s name may show at [scale] (it still needs room): up to the opening
+  /// zoom only the giants; beyond it, any country whose main landmass is at least
+  /// [namesFromWidth] of the screen width (giants too). The selected country always.
+  bool labelEligible(String code, double scale, String? selected, double screenWidth) {
+    if (code == selected) return true;
+    if (scale <= _opening * 1.02) return isGiant(code);
+    return isGiant(code) || widthShare(code, scale, screenWidth) >= namesFromWidth;
   }
 
-  /// Whether [code]'s name may show at [scale] (it still needs room): its tier is reached,
-  /// one step earlier with ISP teachers; the selected country always.
-  bool labelEligible(String code, double scale, String? selected) {
-    final c = geometry.countries[code];
-    if (c == null) return false;
-    return code == selected || c.labelTier <= maxTierAt(scale) + (_active.contains(code) ? 1 : 0);
-  }
-
-  /// The zoom steps at which names are decided again: the tiers' and the city pins'.
+  /// The zoom steps at which names are decided again: every quarter octave from the
+  /// opening zoom, and where city pins appear.
   int stepAt(double scale) {
-    final times = scale / worldScale * 1.02;
-    return {...tierFrom, pinsFrom}.where((s) => times >= s).length;
+    final steps = (math.log(scale / _opening) / math.ln2 * 4).floor();
+    return steps * 2 + (scale >= worldScale * pinsFrom ? 1 : 0);
   }
 
-  /// Fixed size per country, Montserrat: giants Bold 16 pt capitals (spacing 2), large Bold
-  /// 13 pt capitals (spacing 1.2), medium SemiBold 12 pt, small SemiBold 11 pt.
-  static (double size, bool upper, double spacing, FontWeight weight) labelStyleOf(int tier) =>
-      switch (tier) {
-        0 => (16, true, 2, FontWeight.w700),
-        1 => (13, true, 1.2, FontWeight.w700),
-        2 => (12, false, 0.2, FontWeight.w600),
-        _ => (11, false, 0.2, FontWeight.w600),
-      };
+  /// A name's look, by the width of its main landmass on screen ([share] of the screen):
+  /// under 30% Montserrat SemiBold 12 pt; 30–45% Bold 14 pt capitals (spacing 1.2);
+  /// 45–70% Bold 17 pt capitals (spacing 2); from 70% (zoomed into the country) Bold 21 pt
+  /// capitals (spacing 3.5) at 85%, like a watermark under the pins. While city pins are
+  /// on screen ([withPins]), never under 14 pt: a country name is always at least 3 pt
+  /// larger than city names (11 pt).
+  static ({double size, bool upper, double spacing, FontWeight weight, double opacity})
+      labelStyleFor(double share, {bool withPins = false}) {
+    if (share >= 0.70) {
+      return (size: 21, upper: true, spacing: 3.5, weight: FontWeight.w700, opacity: 0.85);
+    }
+    if (share >= 0.45) {
+      return (size: 17, upper: true, spacing: 2, weight: FontWeight.w700, opacity: 1);
+    }
+    if (share >= 0.30 || withPins) {
+      return (size: 14, upper: true, spacing: 1.2, weight: FontWeight.w700, opacity: 1);
+    }
+    return (size: 12, upper: false, spacing: 0.2, weight: FontWeight.w600, opacity: 1);
+  }
 
-  /// Chooses the names to show for camera [m], in priority order (selected, tier,
-  /// countries with teachers, size). A name is left out if its box would stick out of
-  /// [visible] or overlap a chosen name or anything in [occupied] (bubbles, pins). Each
-  /// name sits on its country's fixed point (just below the country's own bubble, if it
-  /// has one there). Returns the names that appear, and remembers which disappear, for
-  /// the fade.
+  /// City names in the pills: Inter Medium 11 pt.
+  static const double cityNameSize = 11;
+
+  /// Chooses the names to show for camera [m], in priority order (selected, giants, then
+  /// by width on screen). A name is left out if its box would stick out of [visible] or
+  /// overlap a chosen name or anything in [occupied] (bubbles, pins). Each name sits on
+  /// its country's fixed point (just below the country's own bubble, if it has one
+  /// there). Returns the names that appear, and remembers which disappear, for the fade.
   List<LabelChoice> decideLabels(Matrix4 m, String? selected, Rect visible, List<Rect> occupied,
       List<(MapPin, Offset)> bubbles) {
     final scale = MapCamera.scaleOf(m);
+    final screenWidth = visible.width + 8;
+    final withPins = cityPinsAt(scale, selected).any(
+        (c) => visible.inflate(40).contains(MapCamera.toScreen(m, c.city.position)));
     final bubbleOf = <String, MapPin>{
       for (final (pin, _) in bubbles)
         if (!pin.isCluster) pin.members.single.code: pin,
     };
-    int rank(MapCountryShape c) => c.code == selected ? 0 : 1;
+    int rank(MapCountryShape c) => c.code == selected ? 0 : (isGiant(c.code) ? 1 : 2);
     final order = [
       for (final c in _bySize)
-        if (labelEligible(c.code, scale, selected)) c,
+        if (labelEligible(c.code, scale, selected, screenWidth)) c,
     ]..sort((a, b) {
-        var d = rank(a) - rank(b);
+        final d = rank(a) - rank(b);
         if (d != 0) return d;
-        d = a.labelTier - b.labelTier;
-        if (d != 0) return d;
-        d = (_active.contains(a.code) ? 0 : 1) - (_active.contains(b.code) ? 0 : 1);
-        if (d != 0) return d;
-        return (b.focus.width * b.focus.height).compareTo(a.focus.width * a.focus.height);
+        return b.focus.width.compareTo(a.focus.width);
       });
 
     final taken = [...occupied];
@@ -353,10 +377,10 @@ class MapOverlay {
     for (final c in order) {
       final anchor = MapCamera.toScreen(m, c.label);
       if (!visible.inflate(200).contains(anchor)) continue;
-      final (size, upper, spacing, weight) = labelStyleOf(c.labelTier);
-      final text = upper ? c.shortName.toUpperCase() : c.shortName;
-      final measured =
-          this.text(text, palette.mapName(size, weight, onActive: false, letterSpacing: spacing));
+      final look = labelStyleFor(widthShare(c.code, scale, screenWidth), withPins: withPins);
+      final text = look.upper ? c.shortName.toUpperCase() : c.shortName;
+      final measured = this.text(text,
+          palette.mapName(look.size, look.weight, onActive: false, letterSpacing: look.spacing));
       final bubble = bubbleOf[c.code];
       // centred on the point, or hanging just below the country's own bubble there
       final offset = Offset(-measured.width / 2,
@@ -369,9 +393,15 @@ class MapOverlay {
       final under = _countryAt(MapCamera.toMap(m, box.center));
       final onActive = under != null && _active.contains(under);
       final painter = this.text(text,
-          palette.mapName(size, weight, onActive: onActive, letterSpacing: spacing));
+          palette.mapName(look.size, look.weight, onActive: onActive, letterSpacing: look.spacing));
       taken.add(box);
-      chosen.add(LabelChoice(code: c.code, text: text, painter: painter, anchor: c.label, offset: offset));
+      chosen.add(LabelChoice(
+          code: c.code,
+          text: text,
+          painter: painter,
+          anchor: c.label,
+          offset: offset,
+          opacity: look.opacity));
     }
 
     final now = {for (final l in chosen) l.code};
@@ -487,6 +517,8 @@ class WorldMapOverlayPainter extends CustomPainter {
     // only follow the map. Pills keep clear of them.
     final labels = overlay.labelsAt(m, labelFade.value);
     occupied.addAll([for (final l in labels) if (l.opacity > 0.5) l.box]);
+    // a pill that would cover a name flips to the other side of its pin, or is hidden
+    // (the pin stays): see pills()
     final pills = overlay.pills(tips, visible, occupied, highlighted: highlightedCityId);
     return MapOverlayLayout(bubbles: bubbles, cityPins: tips, pills: pills, labels: labels);
   }

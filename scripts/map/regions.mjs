@@ -5,8 +5,11 @@
 //
 // Per country, its regions go through a TopoJSON topology, which stores each border once
 // ("arcs"); an arc used by two regions is an interior border. File:
-//   { version, q, world: { XX: [line, …] }, detail: { XX: [line, …] } }
+//   { version, q, world: { XX: { b: [line, …] } }, detail: { XX: { b: [line, …] } } }
 // A line: x, y of the first point, then differences, in units of 1/q map units.
+// b = size bucket: the smaller of the two regions a line separates is about 2^(b/2) map
+// units across (the diagonal of its box), so the app draws a line only once both
+// regions are big enough on screen (docs/world-map.md, "Map design spec (final)", A).
 import fs from 'node:fs';
 import path from 'node:path';
 import mapshaper from 'mapshaper';
@@ -70,7 +73,7 @@ export function encodeArc(arc, project, q) {
 }
 
 /** Arcs of a topology used by two or more regions: the interior borders. */
-function interiorArcs(topo) {
+function interiorArcs(topo, project) {
   const users = new Map(); // arc → set of geometry indices
   const geometries = Object.values(topo.objects)[0].geometries;
   geometries.forEach((g, gi) => {
@@ -85,8 +88,33 @@ function interiorArcs(topo) {
       }
     }
   });
-  return [...users].filter(([, s]) => s.size >= 2).map(([id]) => topo.arcs[id]);
+  // each region's size on our map: the diagonal of its projected box
+  const across = geometries.map((g) => {
+    if (!g.arcs) return 0;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const ring of (g.type === 'Polygon' ? [g.arcs] : g.arcs).flat()) {
+      for (const n of ring) {
+        for (const [lon, lat] of topo.arcs[n < 0 ? ~n : n]) {
+          const [x, y] = project(lon, lat);
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
+      }
+    }
+    return Math.hypot(x1 - x0, y1 - y0);
+  });
+  return [...users]
+    .filter(([, s]) => s.size >= 2)
+    .map(([id, s]) => ({ arc: topo.arcs[id], size: Math.min(...[...s].map((g) => across[g])) }));
 }
+
+/** Half-octave size bucket of a line (see the file format above). */
+export const sizeBucket = (size) => Math.floor(Math.log2(Math.max(size, 0.01)) * 2);
 
 /** → Map(code → regions count); writes [outFile] */
 export async function buildRegions({ srcDir, outFile, project, a3ToCode, codes, greys, countryPolys, log, clip }) {
@@ -132,6 +160,7 @@ export async function buildRegions({ srcDir, outFile, project, a3ToCode, codes, 
 
   const lines = { world: {}, detail: {} };
   const counts = new Map();
+  const roSizes = [];
   for (const [code, list] of [...byCode].sort()) {
     if (list.length < 2) continue; // one region = the country itself: no interior borders
     counts.set(code, list.length);
@@ -141,10 +170,14 @@ export async function buildRegions({ srcDir, outFile, project, a3ToCode, codes, 
         `-i r.json ${extra}-o out.json format=topojson no-quantization`,
         { 'r.json': { type: 'FeatureCollection', features: list } },
       );
-      const arcs = interiorArcs(JSON.parse(Object.values(out)[0]))
-        .map((a) => encodeArc(a, project, q))
-        .filter((a) => a.length >= 4);
-      if (arcs.length) lines[level][code] = arcs;
+      const byBucket = {};
+      for (const { arc, size } of interiorArcs(JSON.parse(Object.values(out)[0]), project)) {
+        const e = encodeArc(arc, project, q);
+        if (e.length < 4) continue;
+        (byBucket[sizeBucket(size)] ??= []).push(e);
+        if (level === 'detail' && code === 'RO') roSizes.push(size);
+      }
+      if (Object.keys(byBucket).length) lines[level][code] = byBucket;
     }
   }
   const json = JSON.stringify({ version: 2, q, ...lines });
@@ -158,7 +191,11 @@ export async function buildRegions({ srcDir, outFile, project, a3ToCode, codes, 
   }
   const without = [...counts.keys()].filter((c) => !lines.detail[c]);
   if (without.length) log(`  countries with regions but no interior line: ${without.join(' ')}`);
-  log(`  RO: ${counts.get('RO')} regions, ${lines.detail.RO?.length ?? 0} interior lines`);
+  // Romania selected on a phone: about 3.3 px per map unit; lines need 50 px
+  const shown = roSizes.filter((s) => s * 3.3 >= 50).length;
+  log(`  RO: ${counts.get('RO')} regions, ${roSizes.length} interior lines; ` +
+    `${shown} drawn when Romania is selected on a phone (3.3 px/unit), all from ` +
+    `${(50 / Math.min(...roSizes)).toFixed(1)} px/unit`);
   log(` left out (${dropped.length}):`);
   for (const d of dropped.sort()) log(`  - ${d}`);
   log(` not matched to a map country: ${[...unmatched].map(([a, n]) => `${a} ${n}`).join(', ')}`);

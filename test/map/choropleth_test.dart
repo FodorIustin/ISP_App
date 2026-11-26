@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_app/models/map_stats.dart';
 import 'package:my_app/providers/world_map_providers.dart';
+import 'package:my_app/services/map_camera.dart';
 import 'package:my_app/widgets/world_map_overlay.dart';
 import 'package:my_app/widgets/world_map_painter.dart';
 import 'package:my_app/widgets/world_map_palette.dart';
@@ -24,7 +25,9 @@ void main() {
 
   test('"Clear sky": the exact colours, no ISP brand colours', () {
     expect(p.ocean, const Color(0xFFD6E6F5));
-    expect(p.shades.take(3), const [Color(0xFF9DB8DA), Color(0xFFA6BFDE), Color(0xFF94B1D6)]);
+    expect(p.shades, const [
+      Color(0xFF93AFD3), Color(0xFF9CB6D8), Color(0xFF8AA8CF), Color(0xFF83A1CB), // ~5% darker
+    ]);
     expect(p.active, const Color(0xFF2F5596));
     expect(p.disputed, const Color(0xFFB5BFCC));
     expect(p.online, const Color(0xFF22C55E));
@@ -109,7 +112,12 @@ void main() {
       ),
     ));
     await tester.pump();
-    await tester.pump(); // names are decided after the first frame
+    // with no numbers the map opens on Europe, where no giant is: names come with zooming
+    // in (or out, to the giants)
+    final camera = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!;
+    camera.value = MapCamera.fit(Offset.zero & g.size, const Size(800, 600),
+        minScale: MapCamera.minScale(const Size(800, 600), g.size));
+    await tester.pump(const Duration(milliseconds: 300)); // the map comes to rest
     await tester.pump(const Duration(milliseconds: 200));
     final overlay = tester
         .widgetList<CustomPaint>(find.byType(CustomPaint))
@@ -118,7 +126,7 @@ void main() {
         .single;
     final names = [for (final l in overlay.lastLayout!.labels) l.text];
     // with no numbers the map opens on Europe (its fallback view)
-    expect(names, isNotEmpty);
+    expect(names, contains('RUSSIA'));
     expect(overlay.lastLayout!.bubbles, isEmpty);
     expect(overlay.lastLayout!.cityPins, isEmpty);
   });

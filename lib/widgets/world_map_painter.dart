@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/map_geometry.dart';
@@ -32,6 +34,11 @@ class WorldMapPainter extends CustomPainter {
   final bool useDetail;
   final String? selected;
 
+  /// A region's border is drawn once the region is at least this many points across on
+  /// screen (the smaller of the two regions it separates).
+  static const double regionMinPixels = 50;
+  static final double _bucketMiddle = math.pow(2, 0.25).toDouble();
+
   /// Zoom (pixels per map unit) from which rivers are drawn.
   static const riversFrom = 0.4;
 
@@ -58,8 +65,13 @@ class WorldMapPainter extends CustomPainter {
     stroke
       ..color = regionColour
       ..strokeWidth = regionWidth / strokeScale;
-    for (final lines in geometry.regionLines.values) {
-      canvas.drawPath(useDetail ? lines.detail : lines.world, stroke);
+    // a region's border only once the region is about [regionMinPixels] across on screen
+    for (final buckets in geometry.regionLines.values) {
+      buckets.forEach((b, lines) {
+        // the middle of the bucket (its sizes run from 2^(b/2) to 2^((b+1)/2))
+        if (MapGeometry.regionSizeOf(b) * _bucketMiddle * strokeScale < regionMinPixels) return;
+        canvas.drawPath(useDetail ? lines.detail : lines.world, stroke);
+      });
     }
 
     // at world zoom rivers would only be clutter

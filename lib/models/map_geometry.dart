@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import '../services/country_names.dart';
@@ -38,8 +39,13 @@ class MapGeometry {
   /// The borders between regions (Admin 1) of every country (no coastlines, no country
   /// borders), coarse and detailed, drawn at every zoom (assets/map/region_lines.json;
   /// docs/world-map.md, "Map design spec (final)", A). Cached as one path per country and
-  /// level, so drawing skips what is off screen (about 4× faster zoomed in than one path).
-  final Map<String, ({Path world, Path detail})> regionLines;
+  /// level, so drawing skips what is off screen (about 4× faster zoomed in than one path),
+  /// and per size bucket: country → b → lines between regions about 2^(b/2) map units
+  /// across (the smaller of the two), so tiny regions are drawn only once big enough.
+  final Map<String, Map<int, ({Path world, Path detail})>> regionLines;
+
+  /// How big (map units across) the regions of size bucket [b] are, at least.
+  static double regionSizeOf(int b) => math.pow(2, b / 2).toDouble();
 
   MapCity? city(String countryCode, String cityId) {
     for (final c in cities[countryCode] ?? const <MapCity>[]) {

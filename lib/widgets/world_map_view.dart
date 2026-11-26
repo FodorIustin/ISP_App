@@ -427,7 +427,10 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
         });
       }
       final camera = _camera!;
-      _overlay!.worldScale = _minScale; // thresholds for city pins
+      _overlay!
+        ..worldScale = _minScale // thresholds for city pins
+        // names: only the giants up to the zoom the map opens with
+        ..openingScale = MapCamera.scaleOf(_initialView());
       // decide the names once the camera and the overlay are ready, and again whenever
       // what they depend on changes (not on every frame)
       final labelsFor = (widget.selection.country, _overlay, _viewport, widget.bottomInset);

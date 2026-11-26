@@ -31,51 +31,8 @@ const mapStore = req('./map/store');
 const { normalisePrivacy } = req('./map/logic');
 
 const PASSWORD = 'emulator';
-const BUCHAREST = '1159151263';
-const CLUJ = '1159147889';
-const IASI = '1159149403';
-const TIMISOARA = '1159135835';
-const SOFIA = '1159151147';
-const TIRANA = '1159151117';
-const WARSAW = '1159151299';
-
-// [login, name, country, code, city]
-// Every city with a teacher is published (minCityCount 1) and gets a push pin: Bucharest,
-// Cluj-Napoca, Iași (3 each), Timișoara (2), Sofia, Warsaw, Tirana. "Other cities" counts
-// only teachers without a city ("Other / prefer not to say"). Mongolia (sensitive):
-// never cities.
-const USERS = [
-  ['ana', 'Test Ana', 'Romania', 'RO', BUCHAREST], // account A
-  ['ben', 'Test Ben', 'Romania', 'RO', CLUJ], //      account B
-  ['ro3', 'Test Three', 'Romania', 'RO', BUCHAREST],
-  ['ro4', 'Test Four', 'Romania', 'RO', BUCHAREST],
-  ['ro5', 'Test Five', 'Romania', 'RO', CLUJ],
-  ['ro6', 'Test Nineteen', 'Romania', 'RO', CLUJ],
-  ['ro7', 'Test Twenty', 'Romania', 'RO', IASI],
-  ['ro8', 'Test Twenty-One', 'Romania', 'RO', IASI],
-  ['ro9', 'Test Twenty-Two', 'Romania', 'RO', IASI],
-  ['ro10', 'Test Twenty-Three', 'Romania', 'RO', TIMISOARA], // Timișoara: 2, still a pin
-  ['ro11', 'Test Twenty-Four', 'Romania', 'RO', TIMISOARA],
-  ['ro12', 'Test Twenty-Five', 'Romania', 'RO', null],
-  ['bg1', 'Test Six', 'Bulgaria', 'BG', SOFIA],
-  ['bg2', 'Test Seven', 'Bulgaria', 'BG', SOFIA],
-  ['bg3', 'Test Eight', 'Bulgaria', 'BG', SOFIA],
-  ['al1', 'Test Nine', 'Albania', 'AL', TIRANA],
-  ['pl1', 'Test Ten', 'Poland', 'PL', WARSAW],
-  ['pl2', 'Test Twenty-Six', 'Poland', 'PL', WARSAW],
-  ['pl3', 'Test Twenty-Seven', 'Poland', 'PL', WARSAW],
-  // neighbours, so that bubbles collide and merge into clusters
-  ['md1', 'Test Thirteen', 'Moldova', 'MD', null],
-  ['md2', 'Test Fourteen', 'Moldova', 'MD', null],
-  ['rs1', 'Test Fifteen', 'Serbia', 'RS', null],
-  ['hu1', 'Test Sixteen', 'Hungary', 'HU', null],
-  ['hu2', 'Test Seventeen', 'Hungary', 'HU', null],
-  ['mk1', 'Test Eighteen', 'North Macedonia', 'MK', null],
-  // ⚠ TEST ONLY: Mongolia stands in for a sensitive country; it is not a real one
-  ['mn1', 'Test Eleven', 'Mongolia', 'MN', null],
-  ['mn2', 'Test Twelve', 'Mongolia', 'MN', null],
-];
-const PRIVACY = { sensitiveCountries: ['MN'], minCityCount: 1 };
+// who the test teachers are and where (also checked by functions/test/seed_data.test.js)
+const { USERS, PRIVACY } = require('./map-seed-data');
 const ONLINE = ['bg1', 'hu1', 'ro7', 'mn1']; // always online; Mongolia's must not show
 
 async function main() {
