@@ -90,7 +90,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('selecting a country: haptic tick, its regions load, a region tap shows its name',
+  testWidgets('selecting a country: haptic tick, its regions load, a region tap selects it',
       (tester) async {
     final haptics = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
@@ -107,23 +107,49 @@ void main() {
     final body = tester.getRect(find.byType(InteractiveViewer));
     await tapMap(tester, await lookAt(tester, 'RO'));
     expect(haptics, ['HapticFeedbackType.lightImpact']);
-    expect(view().regions.keys, ['RO']);
+    expect(view().regions.keys, contains('RO'));
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    container.read(mapSelectionProvider.notifier).clear();
+    await tester.pumpAndSettle();
 
-    final county = view().regions['RO']!.regions.firstWhere((r) => r.name.startsWith('Maram'));
-    final fitted = camera(tester).clone();
-    await tester.tapAt(MapCamera.toScreen(fitted, county.label) + body.topLeft);
-    await tester.pump(const Duration(milliseconds: 400));
-    MapRegion? shown() => tester
+    // a county of Bulgaria (no names on regions): the tap selects Bulgaria
+    await lookAt(tester, 'BG');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    final bg = view().regions['BG'];
+    expect(bg, isNotNull, reason: 'regions of the countries in view');
+    final county = bg!.regions.firstWhere((r) => r.name.isNotEmpty && r.label != Offset.zero);
+    await tapMap(tester, MapCamera.toScreen(camera(tester), county.label) + body.topLeft);
+    expect(container.read(mapSelectionProvider).country, 'BG');
+  });
+
+  testWidgets('zoomed in: region borders of every country in view, not only the selected',
+      (tester) async {
+    await pumpMap(tester);
+    Map<String, MapRegions> drawn() => tester
         .widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((c) => c.painter)
-        .whereType<WorldMapOverlayPainter>()
+        .whereType<WorldMapPainter>()
         .single
-        .tappedRegion;
-    expect(shown()?.name, county.name);
-    expect(camera(tester), fitted, reason: 'stays where it is');
-    await tester.pump(const Duration(seconds: 2));
-    expect(shown(), isNull, reason: 'only briefly');
+        .regions;
+    final size = tester.getSize(find.byType(WorldMapView));
+    final world = MapCamera.minScale(size, g.size);
+    void look(double times) => tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!
+        .value = MapCamera.centreOn(g.countries['RO']!.label, world * times, Offset.zero & size);
+
+    look(2);
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
+    expect(drawn(), isEmpty, reason: 'below 2.5× the world view');
+
+    look(3);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(drawn().keys, containsAll(['RO', 'BG', 'HU', 'RS', 'UA', 'MD']));
+    expect(drawn().keys, isNot(contains('AU')), reason: 'only what is in view');
+    expect(drawn().keys, isNot(contains('US')));
   });
 
   testWidgets('summary at the top; the borders remark is behind the info button', (tester) async {
@@ -156,8 +182,15 @@ void main() {
     final codes = {for (final m in cluster.members) m.code};
     await tapMap(tester, at + body.topLeft);
     expect(find.byType(CountryStatsSheet), findsNothing);
-    final after = overlay().pinsAt(camera(tester), null);
-    expect(after.where((p) => p.$1.members.any((m) => codes.contains(m.code))).length,
+    // apart: separate bubbles, or (zoomed in this far) the countries' city pins
+    final m = camera(tester);
+    final after = overlay().pinsAt(m, null);
+    final withPins = {
+      for (final c in overlay().cityPinsAt(MapCamera.scaleOf(m), null))
+        if (codes.contains(c.code)) c.code,
+    };
+    expect(after.where((p) => p.$1.members.any((m) => codes.contains(m.code))).length +
+            withPins.length,
         greaterThan(1));
   });
 

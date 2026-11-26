@@ -20,6 +20,7 @@ import mapshaper from 'mapshaper';
 import { geoMillerRaw } from 'd3-geo-projection';
 import { REGIONS, buildRegions } from './regions.mjs';
 import { WATER, buildWater } from './water.mjs';
+import { neighbours, shades } from './shades.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -404,6 +405,11 @@ async function main() {
 
   await buildWater({ srcDir: SRC, outFile: path.join(OUT, 'water.json'), project, log, clip: [LAT_MIN, LAT_MAX] });
 
+  // a shade per country, so neighbours without teachers stand apart (shades.mjs)
+  const adj = neighbours(outputs.detail.countries);
+  const shade = shades(adj);
+  for (const code of worldCodes) meta[code].shade = shade.get(code);
+
   // world.json carries the metadata; detail.json only geometry (same codes)
   for (const code of worldCodes) Object.assign(outputs.world.countries[code], meta[code]);
 
@@ -446,6 +452,10 @@ async function main() {
     const kb = fs.statSync(path.join(OUT, file)).size / 1024;
     log(`  ${file.padEnd(12)} ${kb.toFixed(0).padStart(5)} KB${budget ? ` (target ≤ ${budget} KB)${kb > budget ? '  OVER' : ''}` : ''}`);
   }
+
+  const byShade = [0, 1, 2, 3].map((s) => worldCodes.filter((c) => shade.get(c) === s));
+  log(`\nShades (countries without teachers): ${byShade.map((l) => l.length).join(' / ')}`);
+  log(`  fourth shade, where three can't keep neighbours apart: ${byShade[3].join(' ') || 'none'}`);
 
   log('\nCities per country (selected):');
   for (const c of REPORT_CITY_COUNTS) log(`  ${c}: ${counts[c] ?? 0}`);

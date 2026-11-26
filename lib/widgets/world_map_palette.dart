@@ -1,91 +1,108 @@
 import 'package:flutter/material.dart';
 
-/// The world map's theme, "Evening Mediterranean": every colour, stroke and font the
-/// map screen, its sheets, legend and summary use, in one place. On purpose it does not
-/// use the ISP brand colours (no Gold, Orange or Teal anywhere on this screen).
+/// The world map's theme, "Clear sky": every colour, stroke and font the map screen,
+/// its sheets, legend and summary use, in one place. On purpose it does not use the ISP
+/// brand colours (no Gold, Orange or Teal anywhere on this screen).
 class WorldMapPalette {
   const WorldMapPalette._();
 
-  static const evening = WorldMapPalette._();
+  static const clearSky = WorldMapPalette._();
 
   // ── The map ─────────────────────────────────────────────────────────────────
 
   /// The sea, and lakes.
-  Color get ocean => const Color(0xFFA9BCE0);
+  Color get ocean => const Color(0xFFD6E6F5);
 
-  /// Countries without ISP teachers.
-  Color get land => const Color(0xFF6E86C2);
+  /// Countries without ISP teachers, by the shade index the map build gave each one
+  /// (scripts/map/shades.mjs), so neighbours never share one. Three shades; the fourth
+  /// only where three can't keep neighbours apart (about 17 of 236 countries).
+  List<Color> get shades => const [
+        Color(0xFF9DB8DA),
+        Color(0xFFA6BFDE),
+        Color(0xFF94B1D6),
+        Color(0xFF8DAAD2),
+      ];
 
-  /// Every country with ISP teachers, whatever their number (the pin has the number).
-  Color get active => const Color(0xFF3651A8);
+  /// Every country with ISP teachers, whatever their number (the bubble has the number).
+  Color get active => const Color(0xFF2F5596);
 
   /// Grey (disputed) areas: no names, not tappable.
-  Color get disputed => const Color(0xFF949DB3);
+  Color get disputed => const Color(0xFFB5BFCC);
 
-  /// White, 55% / 28%.
-  Color get border => const Color(0x8CFFFFFF);
-  Color get regionBorder => const Color(0x47FFFFFF);
+  /// White, 70% / 35%.
+  Color get border => const Color(0xB3FFFFFF);
+  Color get regionBorder => const Color(0x59FFFFFF);
 
-  /// The sea colour at 70%.
-  Color get river => const Color(0xB3A9BCE0);
+  /// The sea colour at 80%.
+  Color get river => const Color(0xCCD6E6F5);
 
-  /// Laid over a country or region while a finger is on it.
+  /// Laid over a country while a finger is on it.
   Color get pressed => const Color(0x40FFFFFF);
 
   /// The selected country: a white outline over a darker halo.
   Color get selectedOutline => const Color(0xFFFFFFFF);
-  Color get selectedHalo => const Color(0x8C101A3D);
+  Color get selectedHalo => const Color(0x730F1932);
 
   /// While a country is selected every other country shows at this opacity.
-  double get othersOpacity => 0.55;
+  double get othersOpacity => 0.6;
 
   /// Fill of a country.
-  Color fillFor({required bool hasTeachers}) => hasTeachers ? active : land;
+  Color fillFor({required bool hasTeachers, int shade = 0}) =>
+      hasTeachers ? active : shades[shade.clamp(0, shades.length - 1)];
 
-  // ── Pins (countries, clusters, cities) ──────────────────────────────────────
+  // ── Country bubbles (and clusters) ──────────────────────────────────────────
 
-  Color get pin => const Color(0xFFFFFFFF);
-  Color get pinText => navy;
-  Color get pinOutline => const Color(0x33101A3D);
-  Color get pinShadow => const Color(0x40101A3D);
+  Color get bubble => const Color(0xFFFFFFFF);
+  Color get bubbleText => ink;
+  Color get bubbleOutline => const Color(0x331B2433);
+  Color get bubbleShadow => const Color(0x401B2433);
 
-  /// The dot in the middle of a city pin.
-  Color get cityDot => active;
+  /// The ring around a bubble: someone there is online now.
+  Color get online => const Color(0xFF22C55E);
 
-  /// The ring around a pin: someone there is online now.
-  Color get online => const Color(0xFF3DD68C);
+  // ── City push pin (a classic thumbtack; see push_pin.dart) ──────────────────
+
+  Color get tackHead => const Color(0xFFE0393E);
+  Color get tackShade => const Color(0xFFB4262C);
+  Color get tackHighlight => const Color(0xFFF7A1A3);
+  Color get tackCap => const Color(0xFFE43F44);
+  Color get needle => const Color(0xFF5B6472);
+  Color get needleEdge => const Color(0xFFA7AFBB);
+  Color get tackShadow => const Color(0x470A1428);
 
   // ── Names on the map ────────────────────────────────────────────────────────
 
-  Color get label => const Color(0xFFFFFFFF);
-  Color get labelHalo => const Color(0x8C101A3D);
+  /// On the light blue land and the sea: dark, with a thin white halo.
+  Color get labelDark => const Color(0xFF1B2A44);
+  Color get labelDarkHalo => const Color(0xE6FFFFFF);
 
-  /// Region names: white, 75%.
-  Color get regionLabel => const Color(0xBFFFFFFF);
+  /// On a country with teachers (#2F5596): white, with a thin dark halo.
+  Color get labelLight => const Color(0xFFFFFFFF);
+  Color get labelLightHalo => const Color(0x8C0F1932);
 
   // ── Chrome: app bar, summary, legend, sheets ────────────────────────────────
 
   Color get surface => const Color(0xFFFFFFFF);
-  Color get text => navy;
-  Color get textMuted => const Color(0xFF5B6488);
+  Color get text => ink;
+  Color get textMuted => const Color(0xFF5A6478);
   Color get number => active;
 
   /// "Online now" as text on white (the ring green is too light for text: 4.5:1).
-  Color get onlineText => const Color(0xFF1A7F50);
+  Color get onlineText => const Color(0xFF15803D);
 
-  Color get surfaceTint => const Color(0xFFF1F4FB);
-  Color get selectedRow => const Color(0xFFE6EBF7);
-  Color get handle => const Color(0xFFD3D9EA);
-  Color get shadow => const Color(0x33101A3D);
-  Color get swatchOutline => const Color(0x26101A3D);
+  Color get surfaceTint => const Color(0xFFF1F5FA);
+  Color get selectedRow => const Color(0xFFE3ECF7);
+  Color get handle => const Color(0xFFD3DBE6);
+  Color get shadow => const Color(0x331B2433);
+  Color get swatchOutline => const Color(0x261B2433);
 
-  static const navy = Color(0xFF1B2550);
+  static const ink = Color(0xFF1B2433);
 
   // ── Strokes, in on-screen logical pixels at any zoom ────────────────────────
 
-  double get borderWidth => 0.8;
-  double get regionBorderWidth => 0.5;
-  double get riverWidth => 0.8;
+  double get borderWidth => 0.7;
+  double get regionBorderWidth => 0.4;
+  double get riverWidth => 0.7;
   double get selectedWidth => 2.2;
   double get selectedHaloWidth => 5;
   double get onlineWidth => 2.5;
@@ -95,28 +112,31 @@ class WorldMapPalette {
   /// Bundled in assets/fonts/inter (SIL Open Font License).
   static const font = 'Inter';
 
-  /// A name on the map: white with a thin dark halo, so it reads on both blues.
-  TextStyle mapName(double size, FontWeight weight, {Color? color}) => TextStyle(
-    fontFamily: font,
-    color: color ?? label,
-    fontSize: size,
-    fontWeight: weight,
-    letterSpacing: 0.2,
-    height: 1.15,
-    shadows: [
-      Shadow(color: labelHalo, blurRadius: 2.5),
-      Shadow(color: labelHalo, blurRadius: 1),
-    ],
-  );
+  /// A country name on the map: dark with a white halo, or white with a dark halo on a
+  /// country with teachers.
+  TextStyle mapName(double size, FontWeight weight,
+          {required bool onActive, double letterSpacing = 0.2}) =>
+      TextStyle(
+        fontFamily: font,
+        color: onActive ? labelLight : labelDark,
+        fontSize: size,
+        fontWeight: weight,
+        letterSpacing: letterSpacing,
+        height: 1.15,
+        shadows: [
+          Shadow(color: onActive ? labelLightHalo : labelDarkHalo, blurRadius: 2.5),
+          Shadow(color: onActive ? labelLightHalo : labelDarkHalo, blurRadius: 1),
+        ],
+      );
 
-  /// Plain text in the chrome or on a pin.
+  /// Plain text in the chrome, a bubble or a pin's name pill.
   TextStyle ui(double size, FontWeight weight, {Color? color}) => TextStyle(
-    fontFamily: font,
-    color: color ?? text,
-    fontSize: size,
-    fontWeight: weight,
-    height: 1.2,
-  );
+        fontFamily: font,
+        color: color ?? text,
+        fontSize: size,
+        fontWeight: weight,
+        height: 1.2,
+      );
 
   /// The app's theme with Inter and this screen's colours, for the map screen and the
   /// sheets it opens.

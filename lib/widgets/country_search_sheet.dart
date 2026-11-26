@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/map_stats.dart';
 import 'world_map_palette.dart';
 
-const _p = WorldMapPalette.evening;
+const _p = WorldMapPalette.clearSky;
 
 /// One country in the search list.
 typedef CountrySearchEntry = ({String code, String name, CountryStats stats});

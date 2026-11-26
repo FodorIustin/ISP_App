@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -16,25 +18,27 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
-  const p = WorldMapPalette.evening;
+  const p = WorldMapPalette.clearSky;
   final g = loadTestGeometry();
 
-  test('"Evening Mediterranean": the exact colours, no ISP brand colours', () {
-    expect(p.ocean, const Color(0xFFA9BCE0));
-    expect(p.land, const Color(0xFF6E86C2));
-    expect(p.active, const Color(0xFF3651A8));
-    expect(p.disputed, const Color(0xFF949DB3));
-    expect(p.online, const Color(0xFF3DD68C));
-    expect(p.fillFor(hasTeachers: false), p.land);
-    expect(p.fillFor(hasTeachers: true), p.active);
+  test('"Clear sky": the exact colours, no ISP brand colours', () {
+    expect(p.ocean, const Color(0xFFD6E6F5));
+    expect(p.shades.take(3), const [Color(0xFF9DB8DA), Color(0xFFA6BFDE), Color(0xFF94B1D6)]);
+    expect(p.active, const Color(0xFF2F5596));
+    expect(p.disputed, const Color(0xFFB5BFCC));
+    expect(p.online, const Color(0xFF22C55E));
+    expect(p.tackHead, const Color(0xFFE0393E));
+    expect(p.fillFor(hasTeachers: true, shade: 2), p.active);
+    expect(p.fillFor(hasTeachers: false, shade: 1), p.shades[1]);
 
     const brand = [Color(0xFF003E6D), Color(0xFFF9B625), Color(0xFF3EB1C8), Color(0xFFDD7D1B)];
     final all = [
-      p.ocean, p.land, p.active, p.disputed, p.border, p.regionBorder, p.river, p.pressed,
-      p.selectedOutline, p.selectedHalo, p.pin, p.pinText, p.pinOutline, p.pinShadow,
-      p.cityDot, p.online, p.label, p.labelHalo, p.regionLabel, p.surface, p.text,
-      p.textMuted, p.number, p.onlineText, p.surfaceTint, p.selectedRow, p.handle,
-      p.shadow, p.swatchOutline,
+      p.ocean, ...p.shades, p.active, p.disputed, p.border, p.regionBorder, p.river,
+      p.pressed, p.selectedOutline, p.selectedHalo, p.bubble, p.bubbleText, p.bubbleOutline,
+      p.bubbleShadow, p.online, p.tackHead, p.tackShade, p.tackHighlight, p.tackCap, p.needle,
+      p.needleEdge, p.tackShadow, p.labelDark, p.labelDarkHalo, p.labelLight, p.labelLightHalo,
+      p.surface, p.text, p.textMuted, p.number, p.onlineText, p.surfaceTint, p.selectedRow,
+      p.handle, p.shadow, p.swatchOutline,
     ];
     for (final c in all) {
       expect(brand.any((b) => b.withValues(alpha: 1) == c.withValues(alpha: 1)), isFalse,
@@ -42,18 +46,56 @@ void main() {
     }
   });
 
-  test('text on the white chrome is readable (WCAG AA)', () {
+  test('text is readable (WCAG AA)', () {
     expect(_contrast(p.text, p.surface), greaterThan(7));
     expect(_contrast(p.textMuted, p.surface), greaterThan(4.5));
     expect(_contrast(p.number, p.surface), greaterThan(4.5));
     expect(_contrast(p.onlineText, p.surface), greaterThan(4.5),
         reason: 'green used as text on white');
-    expect(_contrast(p.pinText, p.pin), greaterThan(7));
     expect(_contrast(p.online, p.surface), lessThan(4.5),
         reason: 'the ring green is too light for text: that is why onlineText exists');
+    expect(_contrast(p.bubbleText, p.bubble), greaterThan(7));
+    for (final shade in p.shades) {
+      expect(_contrast(p.labelDark, shade), greaterThan(4.5), reason: 'name on $shade');
+    }
+    expect(_contrast(p.labelLight, p.active), greaterThan(4.5), reason: 'name on #2F5596');
   });
 
-  testWidgets('every country with teachers gets #3651A8, whatever the number', (tester) async {
+  test('neighbouring countries never share a shade', () {
+    // neighbours recomputed here from detail.json, independently of the build script:
+    // countries sharing at least two outline points (one topology, so borders match)
+    final detail = jsonDecode(File('assets/map/detail.json').readAsStringSync()) as Map;
+    final owners = <int, Set<String>>{};
+    (detail['countries'] as Map).forEach((code, c) {
+      for (final ring in (c as Map)['p'] as List) {
+        final r = (ring as List).cast<int>();
+        for (var i = 0; i + 1 < r.length; i += 2) {
+          (owners[r[i] * 1000003 + r[i + 1]] ??= {}).add(code as String);
+        }
+      }
+    });
+    final shared = <(String, String), int>{};
+    for (final s in owners.values) {
+      if (s.length < 2) continue;
+      for (final a in s) {
+        for (final b in s) {
+          if (a.compareTo(b) < 0) shared[(a, b)] = (shared[(a, b)] ?? 0) + 1;
+        }
+      }
+    }
+    final pairs = [for (final e in shared.entries) if (e.value >= 2) e.key];
+    expect(pairs.length, greaterThan(250), reason: 'the land borders were found');
+    expect(pairs, contains(('BG', 'RO')));
+    for (final (a, b) in pairs) {
+      expect(g.countries[a]!.shade, isNot(g.countries[b]!.shade), reason: '$a and $b');
+    }
+    final used = {for (final c in g.countries.values) c.shade};
+    expect(used, {0, 1, 2, 3});
+    final fourth = g.countries.values.where((c) => c.shade == 3).length;
+    expect(fourth, lessThan(25), reason: 'the fourth shade only where three are not enough');
+  });
+
+  testWidgets('every country with teachers gets #2F5596, whatever the number', (tester) async {
     noMotion(tester);
     final stats = {
       'MN': const CountryStats(code: 'MN', fewerThan3: true), // restricted, "fewer than 3"
@@ -72,8 +114,8 @@ void main() {
         selection: const MapSelection(),
         bottomInset: 0,
         onTapCountry: (_) {},
-        onTapCity: (_) {},
-        onFocus: (_) {},
+        onTapCity: (_, _) {},
+        onCountriesInView: (_) {},
       ),
     ));
     await tester.pumpAndSettle();
@@ -111,10 +153,11 @@ void main() {
     });
 
     for (final code in stats.keys) {
-      expect(pixels!(g.countries[code]!.label), const Color(0xFF3651A8), reason: code);
+      expect(pixels!(g.countries[code]!.label), const Color(0xFF2F5596), reason: code);
     }
-    for (final code in ['CA', 'DE', 'ZA', 'AR']) {
-      expect(pixels!(g.countries[code]!.label), const Color(0xFF6E86C2), reason: code);
+    for (final code in ['CA', 'DE', 'ZA', 'AR', 'BG']) {
+      final c = g.countries[code]!;
+      expect(pixels!(c.label), p.shades[c.shade], reason: '$code, shade ${c.shade}');
     }
   });
 }

@@ -14,7 +14,8 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 6 | Wire the map to Firebase | done, tested on the emulators |
 | 7 | Wrap-up | done |
 | 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done |
-| 9 | Final palette "Evening Mediterranean", Inter, sheet and legend polish | done (for review) |
+| 9 | Palette "Evening Mediterranean", Inter, sheet and legend polish | done |
+| 10 | Palette "Clear sky", shades, region borders everywhere, names, push pins | done (for review) |
 
 ## Before release
 
@@ -74,52 +75,81 @@ the new app build. `scripts/map/source/` and `scripts/map/node_modules/` are git
 
 Natural Earth 1:10m states/provinces, one file per country (`scripts/map/regions.mjs`
 has the format), 4,515 regions in 211 countries, 2.6 MB together (target 4 MB, tested).
-A file is loaded only when its country is selected or fills the screen. Only the borders
+A file is loaded only when its country is selected or in view zoomed in (see "Region
+borders" below). Only the borders
 *between* regions are drawn, clipped to the country, because the country outlines come
 from the coarser 1:50m data. No numbers per region, ever (privacy). Grey areas: a region
 at least half inside one is left out, and grey is drawn over regions; the build prints
 every region left out.
 
-### Look ("Evening Mediterranean")
+### Look ("Clear sky")
 
 Every colour, stroke and font of the map screen is in `lib/widgets/world_map_palette.dart`
-(`WorldMapPalette.evening`). On purpose this screen uses **no ISP brand colours** (no Gold,
+(`WorldMapPalette.clearSky`). On purpose this screen uses **no ISP brand colours** (no Gold,
 Orange or Teal on the map, sheet, legend or summary; a test checks it).
 
-- Sea and lakes `#A9BCE0`; countries without teachers `#6E86C2`; **every** country with
-  teachers `#3651A8`, whatever the number (no count steps any more: the number is on the
-  pin); grey (disputed) areas `#949DB3`, no names, not tappable.
-- Borders white 55%, 0.8 pt; region borders white 28%, thinner; rivers (zoomed in) the sea
-  colour at 70%. Widths stay the same on screen at any zoom.
+- Sea and lakes `#D6E6F5`. Countries without teachers in close shades `#9DB8DA`,
+  `#A6BFDE`, `#94B1D6`, so neighbours stand apart; **every** country with teachers
+  `#2F5596`, whatever the number (the number is on its bubble). Grey (disputed) areas
+  `#B5BFCC`, no names, not tappable.
+- Shades are computed once by the build script (`scripts/map/shades.mjs`, a `shade` per
+  country in `world.json`): neighbours = countries sharing a border in the detail outlines.
+  Three shades can't do it for the whole world (11 groups of four countries all touching
+  each other, e.g. Belgium, Germany, France, Luxembourg, and countries ringed by an odd
+  number of neighbours), so a fourth close shade `#8DAAD2` is used where three can't:
+  17 of 236 countries. A test recomputes the neighbours and checks no two share a shade.
+- Borders white 70%, 0.7 pt; region (Admin 1) borders white 35%, 0.4 pt; rivers (zoomed in)
+  the sea colour at 80%. Widths stay the same on screen at any zoom.
 - Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
-  to 55% (the sea laid over it at 45%).
-- Online now: a pulsing `#3DD68C` ring. As text on white, green is `#1A7F50` (5.0:1; the
-  `#1E8E5A` first suggested measures 4.1:1).
+  to 60% (the sea laid over it at 40%).
+- Online now: a pulsing `#22C55E` ring. As text on white, green is `#15803D` (5.0:1).
 - Font: Inter (SIL Open Font License), bundled in `assets/fonts/inter/` (Regular, Medium,
   SemiBold; no package). Its licence is registered in `main.dart`, so it appears on the
-  app's licences page. Names on the map are white with a thin dark halo.
+  app's licences page.
 
 Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth 1:50m) are only
-drawn, never tapped; rivers from a little above world zoom. Region borders are drawn only for
-a selected country or one that fills the screen, never at world zoom.
+drawn, never tapped; rivers from a little above world zoom.
 
-To take design screenshots on the emulators: `benchmark/world_map_screenshots.dart` (how to
-run it is at the top of the file) shows the world, Europe, Romania and Mongolia in turn and
-prints `MAPSHOT <name>` for each; `xcrun simctl io booted screenshot x.png` catches it.
+### Region borders
 
-### Pins and names
+From 2.5× the world view (`WorldMapView.regionsFrom`; the world view = the whole world fits
+the screen), the Admin 1 borders of **every country in view** are drawn (Romania: 41
+counties and Bucharest); the selected country's from 1.5×. No region names; a tap on a
+region selects its country. When the map comes to rest, it reports the countries in view
+(`mapInViewProvider`); their files load one at a time in a background isolate
+(`loadMapRegions`) and stay cached for the session (`mapRegionsProvider`). Only countries in
+view are drawn, and panning never repaints the land (the set changes only at rest).
 
-- Pins closer than 44 points merge into a cluster (`clusterPins`), so every pin has a
-  44×44 touch area of its own; tapping a cluster zooms until it comes apart. City pins
-  have 44×44 too, but don't merge: between close cities the nearer one wins.
-- A cluster shows the sum. A "fewer than 3" country counts as 1 in it and adds a "+"
-  ("6+" = at least 6): the app never learns, and never shows, its real number.
-- Green ring = someone is online. It pulses, and pins drop in on opening, unless the
-  phone's "reduce motion" is on.
-- Names: at world zoom only countries with a pin of their own; others from
-  `MapOverlay.otherNamesFrom`. Never overlapping, over a pin, or cut off.
+### Bubbles, push pins and names
+
+- **Country bubble** (zoomed out): white circle, soft shadow, the number in `#1B2433`,
+  green ring if someone is online. Bubbles closer than 44 points merge into a cluster
+  (`clusterPins`); tapping a cluster zooms until it comes apart. A cluster shows the sum;
+  a "fewer than 3" country counts as 1 and adds a "+" ("6+" = at least 6). A country's
+  bubble goes once its city pins show (and the selected country has none: the sheet
+  shows its number).
+- **City push pin** (`lib/widgets/push_pin.dart`): a thumbtack drawn by the app, 36 pt
+  tall at any zoom, the needle's tip exactly on the city. From 3.5× the world view
+  (`MapOverlay.pinsFrom`; the selected country's from 1.5×). Only cities the server
+  published (≥ 3 teachers); restricted countries publish none. Next to the head, a white
+  pill with the name and the number. Touch area 44×44 around the whole pin; a tap selects
+  the country and highlights the city in the sheet.
+- **Names**, Google Maps style (`MapOverlay.countryLabels`): on each country's main
+  landmass; a name appears once the landmass covers 450 px² on screen (225 for countries
+  with teachers; the selected country always). Priority: selected, countries with
+  teachers, then by on-screen size. The size goes with the country's real size: 15 pt or
+  13.5 pt capitals with letter-spacing for the biggest, 12 or 11 pt for the rest, 15 pt
+  for the selected one. Dark `#1B2A44` with a white halo, or white with a dark halo where
+  the name lies on a country with teachers. Never overlapping each other, a bubble, a pin
+  or a pill, never cut off: a name with no room is left out.
+- Pins drop in on opening and rings pulse, unless the phone's "reduce motion" is on.
 - The summary counts every country with teachers; "online now" adds only what the server
   publishes, so restricted countries add nothing to it.
+
+To take design screenshots on the emulators: `benchmark/world_map_screenshots.dart` (how to
+run it is at the top of the file) shows the world, Europe, a zoomed-in view, Romania and
+Mongolia in turn and prints `MAPSHOT <name>` for each; `xcrun simctl io booted screenshot
+x.png` catches it.
 
 ## City on the user (Phase 4)
 
@@ -246,7 +276,8 @@ constant: a release build with the switch passed was checked to contain none of 
 Project `demo-ispapp`, which only exists in the emulators; iOS only.
 
 ```bash
-scripts/map-emulators.sh                      # terminal 1, leave running
+scripts/map-emulators.sh                      # terminal 1, leave running (stops an
+                                              # earlier run that is still going)
 scripts/seed-map-emulators.sh                 # terminal 2, once per emulator start
 open -a Simulator
 xcrun simctl boot "iPhone 17"; xcrun simctl boot "iPhone 17 Pro"

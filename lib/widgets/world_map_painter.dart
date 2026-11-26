@@ -36,7 +36,8 @@ class WorldMapPainter extends CustomPainter {
   /// Zoom (pixels per map unit) from which rivers are drawn.
   static const riversFrom = 0.4;
 
-  /// Countries whose regions are shown.
+  /// Countries whose region (Admin 1) borders are drawn: those in view once zoomed in
+  /// (the map passes only those, so nothing off screen is drawn). No region names.
   final Map<String, MapRegions> regions;
 
   @override
@@ -49,7 +50,7 @@ class WorldMapPainter extends CustomPainter {
     Path shape(MapCountryShape c) => useDetail ? c.detail : c.world;
 
     for (final c in geometry.countries.values) {
-      fill.color = palette.fillFor(hasTeachers: active.contains(c.code));
+      fill.color = palette.fillFor(hasTeachers: active.contains(c.code), shade: c.shade);
       canvas.drawPath(shape(c), fill);
     }
 
@@ -95,7 +96,7 @@ class WorldMapPainter extends CustomPainter {
 
     final sel = selected == null ? null : geometry.countries[selected];
     if (sel != null) {
-      // everything else fades: the sea laid over it at 45% is the land at 55% (the sea
+      // everything else fades: the sea laid over it at 40% is the land at 60% (the sea
       // itself doesn't change)
       final world = Offset.zero & size;
       canvas.save();

@@ -33,22 +33,37 @@ const { normalisePrivacy } = req('./map/logic');
 const PASSWORD = 'emulator';
 const BUCHAREST = '1159151263';
 const CLUJ = '1159147889';
+const IASI = '1159149403';
+const TIMISOARA = '1159135835';
 const SOFIA = '1159151147';
 const TIRANA = '1159151117';
+const WARSAW = '1159151299';
 
 // [login, name, country, code, city]
+// Published cities (≥ 3 teachers, so they get a push pin): Bucharest, Cluj-Napoca, Iași,
+// Sofia, Warsaw. Timișoara has 2: below the threshold, it must get no pin and counts
+// under "Other cities".
 const USERS = [
   ['ana', 'Test Ana', 'Romania', 'RO', BUCHAREST], // account A
   ['ben', 'Test Ben', 'Romania', 'RO', CLUJ], //      account B
   ['ro3', 'Test Three', 'Romania', 'RO', BUCHAREST],
   ['ro4', 'Test Four', 'Romania', 'RO', BUCHAREST],
-  ['ro5', 'Test Five', 'Romania', 'RO', CLUJ], // Cluj: 2, below the threshold of 3
+  ['ro5', 'Test Five', 'Romania', 'RO', CLUJ],
+  ['ro6', 'Test Nineteen', 'Romania', 'RO', CLUJ],
+  ['ro7', 'Test Twenty', 'Romania', 'RO', IASI],
+  ['ro8', 'Test Twenty-One', 'Romania', 'RO', IASI],
+  ['ro9', 'Test Twenty-Two', 'Romania', 'RO', IASI],
+  ['ro10', 'Test Twenty-Three', 'Romania', 'RO', TIMISOARA], // Timișoara: 2
+  ['ro11', 'Test Twenty-Four', 'Romania', 'RO', TIMISOARA],
+  ['ro12', 'Test Twenty-Five', 'Romania', 'RO', null],
   ['bg1', 'Test Six', 'Bulgaria', 'BG', SOFIA],
   ['bg2', 'Test Seven', 'Bulgaria', 'BG', SOFIA],
   ['bg3', 'Test Eight', 'Bulgaria', 'BG', SOFIA],
   ['al1', 'Test Nine', 'Albania', 'AL', TIRANA],
-  ['pl1', 'Test Ten', 'Poland', 'PL', null],
-  // neighbours, so that pins collide and merge into clusters
+  ['pl1', 'Test Ten', 'Poland', 'PL', WARSAW],
+  ['pl2', 'Test Twenty-Six', 'Poland', 'PL', WARSAW],
+  ['pl3', 'Test Twenty-Seven', 'Poland', 'PL', WARSAW],
+  // neighbours, so that bubbles collide and merge into clusters
   ['md1', 'Test Thirteen', 'Moldova', 'MD', null],
   ['md2', 'Test Fourteen', 'Moldova', 'MD', null],
   ['rs1', 'Test Fifteen', 'Serbia', 'RS', null],
@@ -60,7 +75,7 @@ const USERS = [
   ['mn2', 'Test Twelve', 'Mongolia', 'MN', null],
 ];
 const PRIVACY = { sensitiveCountries: ['MN'], minCityCount: 3 };
-const ONLINE = ['bg1', 'hu1', 'mn1']; // always online; Mongolia's must not show
+const ONLINE = ['bg1', 'hu1', 'ro7', 'mn1']; // always online; Mongolia's must not show
 
 async function main() {
   for (const name of EMULATORS) {
@@ -105,8 +120,9 @@ async function main() {
   for (;;) { // counted by the real function, in the Functions emulator
     const bg = (await db.doc('mapStats/BG').get()).data();
     const hu = (await db.doc('mapStats/HU').get()).data();
+    const ro = (await db.doc('mapStats/RO').get()).data();
     const mn = (await db.doc('mapStatsPrivate/MN').get()).data();
-    if (bg.online === 1 && hu.online === 1 && mn.online === 1) break;
+    if (bg.online === 1 && hu.online === 1 && ro.online === 1 && mn.online === 1) break;
     if (Date.now() > end) throw new Error('onPresenceChanged did not run: is the Functions emulator up?');
     await new Promise((r) => setTimeout(r, 200));
   }

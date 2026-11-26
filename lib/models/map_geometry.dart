@@ -51,9 +51,14 @@ class MapCountryShape {
     required this.world,
     required this.detail,
     required this.regionCount,
+    this.shade = 0,
   });
 
   final String code;
+
+  /// Which of the close shades it is drawn in while it has no teachers (0–3): computed
+  /// by the map build so that neighbours never share one (scripts/map/shades.mjs).
+  final int shade;
 
   /// Regions in assets/map/regions/XX.json; 0 when there is no such file.
   final int regionCount;
@@ -64,7 +69,8 @@ class MapCountryShape {
   /// Extent of the main landmass (France without French Guiana); used for fly-to.
   final Rect focus;
 
-  /// Where its pin and name go.
+  /// Where its bubble and name go: the middle of its main landmass (Natural Earth's
+  /// LABEL_X/LABEL_Y, or the centroid of its largest polygon).
   final Offset label;
 
   /// Simplified outline for zoomed-out views, and the precise one for zoomed-in

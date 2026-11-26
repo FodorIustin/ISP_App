@@ -1,9 +1,10 @@
-import 'package:flutter/rendering.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_app/models/map_stats.dart';
 import 'package:my_app/services/map_camera.dart';
 import 'package:my_app/services/map_labels.dart';
 import 'package:my_app/services/map_stats_repository.dart';
+import 'package:my_app/widgets/push_pin.dart';
 import 'package:my_app/widgets/world_map_overlay.dart';
 import 'package:my_app/widgets/world_map_palette.dart';
 
@@ -65,11 +66,14 @@ void main() {
     final g = loadTestGeometry();
     CountryStats country(String code, int n, {int online = 0}) =>
         CountryStats(code: code, teachers: n, online: online, cities: const {}, otherCities: n);
+    final minScale = MapCamera.minScale(screen.size, g.size);
     MapOverlay overlayOf(Map<String, CountryStats> stats) => MapOverlay(
           geometry: g,
           pins: CountryPin.of(stats, g),
-          palette: WorldMapPalette.evening,
+          cityPins: CityPin.of(stats, g),
+          palette: WorldMapPalette.clearSky,
           countryName: (c) => g.names.countryName(c, const Locale('en')),
+          worldScale: minScale,
         );
     // many small neighbours, some restricted: the hard case
     final crowded = overlayOf({
@@ -79,7 +83,6 @@ void main() {
       'LU': const CountryStats(code: 'LU', fewerThan3: true),
     });
     final overlay = overlayOf(SampleMapStatsRepository.sample);
-    final minScale = MapCamera.minScale(screen.size, g.size);
     final world = MapCamera.fit(Offset.zero & g.size, screen.size, minScale: minScale);
     Matrix4 zoomed(double scale) =>
         MapCamera.centreOn(g.countries['RO']!.label, scale, screen);
@@ -107,9 +110,12 @@ void main() {
     test('at every zoom no pins overlap, every country is in exactly one, the sum is right', () {
       for (final m in zooms) {
         final at = crowded.pinsAt(m, null);
+        final scale = MapCamera.scaleOf(m);
+        final withPins = {for (final c in crowded.cityPinsAt(scale, null)) c.code};
+        final bubbled = crowded.pins.where((p) => !withPins.contains(p.code));
         expect(at.expand((p) => p.$1.members).map((c) => c.code).toSet().length,
-            crowded.pins.length);
-        expect(at.fold(0, (n, p) => n + p.$1.members.length), crowded.pins.length);
+            bubbled.length);
+        expect(at.fold(0, (n, p) => n + p.$1.members.length), bubbled.length);
         expectNoOverlap([for (final (p, pos) in at) p.box(pos)]);
       }
     });
@@ -135,12 +141,15 @@ void main() {
         }
       }
       expect(overlay.pinAt(world, const Offset(5, 5), null), isNull);
+      // a city pin: 44 × 44 around the whole pin (its tip is on the city)
       final buc = g.city('RO', '1159151263')!;
-      final m = zoomed(3);
-      expect(
-          overlay.cityAt(m, MapCamera.toScreen(m, buc.position) + const Offset(21, 21), [buc]), buc);
-      expect(
-          overlay.cityAt(m, MapCamera.toScreen(m, buc.position) + const Offset(23, 0), [buc]), isNull);
+      final m = zoomed(8);
+      final tip = MapCamera.toScreen(m, buc.position);
+      for (final o in const [Offset(0, -1), Offset(21, 3), Offset(-21, -39), Offset(0, -29)]) {
+        expect(overlay.cityPinAt(m, tip + o, null)?.city, buc, reason: '$o');
+      }
+      expect(overlay.cityPinAt(m, tip + const Offset(23, 0), null), isNull);
+      expect(overlay.cityPinAt(m, tip + const Offset(0, 6), null), isNull);
     });
 
     test('the selected country has no pin and is in no cluster', () {
@@ -160,66 +169,134 @@ void main() {
       }
     });
 
-    (List<String>, List<String>) labels(MapOverlay o, Matrix4 m, {bool regions = false}) {
-      final visible = screen.deflate(4);
-      final pins = o.pinsAt(m, null);
-      final occupied = [for (final (p, at) in pins) p.outer(at)];
-      final pinNames = o.pinNames(pins, visible, occupied);
-      final land = o.landNames(
-          camera: m,
-          visible: visible,
-          occupied: [...occupied, for (final (_, b) in pinNames) b],
-          regions: {if (regions) 'RO': loadTestRegions('RO')});
-      final boxes = [for (final (_, b) in pinNames) b, for (final (_, b) in land) b];
-      expectNoOverlap(boxes);
-      for (final b in boxes) {
-        expect(occupied.any(b.overlaps), isFalse, reason: 'over a pin');
-        expect(screen.contains(b.topLeft) && screen.contains(b.bottomRight), isTrue, reason: 'cut');
+    /// Everything placed on a [screen]-sized map, checked: no name overlaps another, a
+    /// bubble, a pin or a pill, and none is cut off.
+    MapOverlayLayout layout(MapOverlay o, Matrix4 m, {String? selected}) {
+      final drop = AnimationController(vsync: const TestVSync(), value: 1);
+      addTearDown(drop.dispose);
+      final l = WorldMapOverlayPainter(
+        camera: ValueNotifier(m),
+        drop: drop,
+        overlay: o,
+        selected: selected,
+        highlightedCityId: null,
+        insets: EdgeInsets.zero,
+      ).layout(m, screen.size);
+      final labels = [for (final x in l.labels) x.box];
+      final pills = [for (final x in l.pills) x.box];
+      expectNoOverlap([...labels, ...pills]);
+      final markers = [
+        for (final (pin, at) in l.bubbles) pin.outer(at),
+        for (final (_, tip) in l.cityPins) PushPin.bounds(tip),
+      ];
+      for (final b in [...labels, ...pills]) {
+        expect(markers.any(b.overlaps), isFalse, reason: '$b over a bubble or pin');
+        expect(screen.contains(b.topLeft) && screen.contains(b.bottomRight), isTrue,
+            reason: '$b cut off');
       }
-      return ([for (final (i, _) in pinNames) i.$1], [for (final (i, _) in land) i.$1]);
+      return l;
     }
 
-    test('at every zoom names never overlap, cover pins or are cut off', () {
+    List<String> names(MapOverlayLayout l) => [for (final x in l.labels) x.text];
+
+    /// As after selecting a country: it fills the screen.
+    Matrix4 fitted(String code) => MapCamera.fit(g.countries[code]!.focus, screen.size,
+        padding: const EdgeInsets.all(24), minScale: minScale);
+
+    test('at every zoom names never overlap, cover bubbles or pins, or are cut off', () {
       for (final m in zooms) {
-        labels(crowded, m);
-        labels(crowded, m, regions: true);
+        layout(crowded, m);
+        layout(overlay, m);
+        layout(overlay, m, selected: 'RO');
       }
-    });
-
-    test('world zoom: only countries with teachers are named; zoomed in, others too', () {
-      expect(labels(overlay, world).$2, isEmpty);
-      final opening = MapCamera.centreOn(g.countries['MN']!.label, 0.22, screen);
-      expect(labels(overlay, opening).$1, contains('Mongolia'));
-      expect(labels(overlay, opening).$2, isEmpty);
-      expect(labels(overlay, zoomed(1.2)).$2, contains('Turkey'));
-    });
-
-    test('zoomed in: region names', () {
-      final m = MapCamera.fit(g.countries['RO']!.focus, screen.size, minScale: 0.01);
-      expect(labels(overlay, m, regions: true).$2.length, greaterThanOrEqualTo(8));
-      // inside the country, never across its (selected) outline
-      final ro = g.countries['RO']!.detail;
-      final names = overlay.landNames(
-          camera: m, visible: screen, occupied: const [], regions: {'RO': loadTestRegions('RO')});
-      final regionNames = {for (final r in loadTestRegions('RO').regions) r.name};
-      for (final ((name, _), box) in names) {
-        if (!regionNames.contains(name)) continue; // a neighbouring country's name
-        for (final p in [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight]) {
-          expect(ro.contains(MapCamera.toMap(m, p)), isTrue);
+      for (final code in ['US', 'BR', 'IN', 'AU', 'JP']) {
+        for (var z = minScale; z < 8; z *= 1.5) {
+          layout(overlay, MapCamera.centreOn(g.countries[code]!.label, z, screen));
         }
       }
     });
 
-    test('city names next to their pins, not overlapping', () {
-      final m = MapCamera.fit(g.countries['RO']!.focus, screen.size, minScale: 0.01);
-      final cities = [
-        for (final id in SampleMapStatsRepository.sample['RO']!.cities!.keys)
-          (g.city('RO', id)!, MapCamera.toScreen(m, g.city('RO', id)!.position), 6.0),
-      ];
-      final pinsAt = [for (final (_, at, r) in cities) Rect.fromCircle(center: at, radius: r)];
-      final names = overlay.cityLabels(cities, screen, pinsAt);
-      expect(names.length, cities.length);
-      expectNoOverlap([for (final (_, box) in names) box]);
+    test('world view: only the biggest countries are named; more appear as you zoom', () {
+      final atWorld = names(layout(overlay, world));
+      expect(atWorld, contains('RUSSIA'));
+      expect(atWorld, isNot(contains('Luxembourg')));
+      expect(atWorld.length, lessThan(30));
+      final europe = MapCamera.fit(MapCamera.europe, screen.size, minScale: minScale);
+      final closer = names(layout(overlay, europe));
+      expect(closer.length, greaterThan(atWorld.where((n) => closer.contains(n)).length));
+      expect(closer, containsAll(['Italy', 'Spain']));
+      expect(closer, isNot(contains('RUSSIA')), reason: 'its label point is off screen');
+    });
+
+    test('big countries in capitals with spacing; the selected country larger', () {
+      final l = layout(overlay, world);
+      final russia = l.labels.firstWhere((x) => x.text == 'RUSSIA');
+      final style = (russia.painter.text! as TextSpan).style!;
+      expect(style.fontSize, 15);
+      expect(style.letterSpacing, 1);
+      expect(style.fontFamily, 'Inter');
+      expect(MapOverlay.nameSize(g.countries['DZ']!.focus.width * g.countries['DZ']!.focus.height),
+          (13.5, true));
+      expect(MapOverlay.nameSize(g.countries['DE']!.focus.width * g.countries['DE']!.focus.height),
+          (12.0, false));
+      expect(MapOverlay.nameSize(g.countries['LU']!.focus.width * g.countries['LU']!.focus.height),
+          (11.0, false));
+
+      final ro = layout(overlay, fitted('RO'), selected: 'RO')
+          .labels
+          .firstWhere((x) => x.text.toLowerCase() == 'romania');
+      expect((ro.painter.text! as TextSpan).style!.fontSize, 15);
+    });
+
+    test('names: white on a country with teachers, dark elsewhere', () {
+      final l = layout(overlay, fitted('RO'), selected: 'RO');
+      final ro = l.labels.firstWhere((x) => x.text.toLowerCase() == 'romania');
+      expect((ro.painter.text! as TextSpan).style!.color, WorldMapPalette.clearSky.labelLight);
+      final others = l.labels.where((x) => x.text.toLowerCase() == 'turkey');
+      for (final x in others) {
+        expect((x.painter.text! as TextSpan).style!.color, WorldMapPalette.clearSky.labelDark);
+      }
+    });
+
+    test('city pins: only past 3.5× the world view, and only published cities', () {
+      final published = {
+        for (final s in SampleMapStatsRepository.sample.values) ...?s.cities?.keys,
+      };
+      for (var z = minScale; z < 30; z *= 1.25) {
+        final pins = overlay.cityPinsAt(z, null);
+        if (z < minScale * MapOverlay.pinsFrom) {
+          expect(pins, isEmpty, reason: 'zoom $z');
+        } else {
+          expect(pins, isNotEmpty);
+          expect(pins.map((c) => c.city.id).toSet(), published);
+        }
+      }
+      // Constanța has 2 teachers: the server folds it into "other cities", so no pin
+      expect(overlay.cityPins.map((c) => c.city.name), isNot(contains('Constanța')));
+      // a restricted country publishes no cities: no pins
+      expect(overlay.cityPins.where((c) => c.code == 'MN'), isEmpty);
+      // the selected country's pins show a little earlier (it is zoomed to)
+      final early = minScale * 2;
+      expect(overlay.cityPinsAt(early, null), isEmpty);
+      expect(overlay.cityPinsAt(early, 'RO').map((c) => c.code).toSet(), {'RO'});
+    });
+
+    test("a country's bubble goes once its city pins show", () {
+      final near = zoomed(minScale * 4);
+      final codes = overlay.pinsAt(near, null).expand((p) => p.$1.members).map((c) => c.code);
+      expect(codes, isNot(contains('RO')), reason: 'Romania has city pins here');
+      final far = zoomed(minScale * 2);
+      expect(overlay.pinsAt(far, null).expand((p) => p.$1.members).map((c) => c.code),
+          contains('RO'));
+    });
+
+    test('a city pin\'s tip is exactly on the city', () {
+      final m = zoomed(8);
+      final l = layout(overlay, m);
+      for (final (c, tip) in l.cityPins) {
+        expect((tip - MapCamera.toScreen(m, c.city.position)).distance, lessThan(1e-9));
+      }
+      expect(l.pills.map((p) => p.pin.city.name), contains('Bucharest'));
     });
   });
 

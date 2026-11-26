@@ -7,6 +7,7 @@ import '../models/map_stats.dart';
 import '../providers/world_map_providers.dart';
 import '../widgets/country_search_sheet.dart';
 import '../widgets/country_stats_sheet.dart';
+import '../widgets/push_pin.dart';
 import '../widgets/world_map_palette.dart';
 import '../widgets/world_map_view.dart';
 
@@ -24,9 +25,10 @@ class WorldMapScreen extends ConsumerWidget {
     final stats = ref.watch(mapStatsProvider);
     final selection = ref.watch(mapSelectionProvider);
     final select = ref.read(mapSelectionProvider.notifier);
-    const palette = WorldMapPalette.evening;
-    final focus = ref.watch(mapFocusProvider);
-    final loadedRegions = ref.watch(_shownRegions((selection.country, focus)));
+    const palette = WorldMapPalette.clearSky;
+    final inView = ref.watch(mapInViewProvider);
+    final loadedRegions = ref.watch(_shownRegions(
+        ([...{?selection.country, ...inView}]..sort()).join(',')));
 
     final g = geometry.value;
     final live = stats.value;
@@ -71,10 +73,11 @@ class WorldMapScreen extends ConsumerWidget {
                               bottomInset: code == null ? 0 : sheetHeight,
                               palette: palette,
                               regions: loadedRegions,
-                              onFocus: ref.read(mapFocusProvider.notifier).set,
+                              onCountriesInView: ref.read(mapInViewProvider.notifier).set,
                               topInset: 52,
-                              legendInset: 64 + MediaQuery.paddingOf(context).bottom,
-                              onTapCity: select.selectCity,
+                              legendInset: 96 + MediaQuery.paddingOf(context).bottom,
+                              onTapCity: (country, city) =>
+                                  select.selectCity(city, country: country),
                               onTapCountry: (c) =>
                                   c == null ? select.clear() : select.selectCountry(c),
                             ),
@@ -163,12 +166,14 @@ class WorldMapScreen extends ConsumerWidget {
   }
 }
 
-/// The regions to draw: of the selected country and of the one filling the screen, once
-/// loaded. A provider so the map stays the same object while nothing changes.
-final _shownRegions = Provider.autoDispose
-    .family<Map<String, MapRegions>, (String?, String?)>((ref, codes) => {
-          for (final code in {?codes.$1, ?codes.$2})
-            code: ?ref.watch(mapRegionsProvider(code)).value,
+/// The regions to draw: of the selected country and of every country in view (zoomed
+/// in), as each one finishes loading. Keyed by the codes, sorted and joined with ",", so
+/// the map stays the same object while nothing changes; each file is loaded once per
+/// session (mapRegionsProvider keeps it).
+final _shownRegions =
+    Provider.autoDispose.family<Map<String, MapRegions>, String>((ref, codes) => {
+          for (final code in codes.split(','))
+            if (code.isNotEmpty) code: ?ref.watch(mapRegionsProvider(code)).value,
         });
 
 /// A quiet note above the map (offline, nothing yet, about the borders).
@@ -303,27 +308,32 @@ class _LegendState extends State<_Legend> {
             ],
             _Surface(
               palette: _p,
-              padding: const EdgeInsets.only(left: 12),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _item(_swatch(_p.land), 'No ISP teachers', first: true),
-                    _item(_swatch(_p.active), 'ISP teachers'),
-                    _item(_OnlineRing(_p), 'Online now'),
-                    SizedBox.square(
-                      dimension: 44,
-                      child: IconButton(
-                        tooltip: 'About this map',
-                        padding: EdgeInsets.zero,
-                        icon: Icon(Icons.info_outline, size: 18, color: _p.textMuted),
-                        onPressed: () => setState(() => _info = !_info),
-                      ),
+              padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      children: [
+                        _item(_swatch(_p.ocean), 'Ocean'),
+                        _item(_swatch(_p.shades.first), 'No ISP teachers'),
+                        _item(_swatch(_p.active), 'ISP teachers'),
+                        _item(_OnlineRing(_p), 'Online now'),
+                        _item(const PushPinIcon(size: 18), 'City with ISP teachers'),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  SizedBox.square(
+                    dimension: 44,
+                    child: IconButton(
+                      tooltip: 'About this map',
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.info_outline, size: 18, color: _p.textMuted),
+                      onPressed: () => setState(() => _info = !_info),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -342,8 +352,8 @@ class _LegendState extends State<_Legend> {
     ),
   );
 
-  Widget _item(Widget swatch, String label, {bool first = false}) => Padding(
-    padding: EdgeInsets.only(left: first ? 0 : 12),
+  Widget _item(Widget swatch, String label) => SizedBox(
+    height: 20,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [

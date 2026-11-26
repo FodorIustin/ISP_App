@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,23 +17,26 @@ final mapGeometryProvider = FutureProvider<MapGeometry>(
 );
 
 /// One country's regions, or null if it has none. Loaded the first time the country is
-/// looked at, then kept for the session.
+/// in view (zoomed in) or selected, then kept for the session.
 final mapRegionsProvider = FutureProvider.family<MapRegions?, String>((ref, code) async {
   final geometry = await ref.watch(mapGeometryProvider.future);
   if ((geometry.countries[code]?.regionCount ?? 0) == 0) return null;
   return loadMapRegions(rootBundle, code);
 });
 
-/// The country that fills the screen without being selected (its regions are shown).
-class MapFocusNotifier extends Notifier<String?> {
+/// The countries in view once the map is zoomed in far enough for region borders (set
+/// by the map when it comes to rest); empty when zoomed out.
+class MapInViewNotifier extends Notifier<Set<String>> {
   @override
-  String? build() => null;
+  Set<String> build() => const {};
 
-  void set(String? code) => state = code;
+  void set(Set<String> codes) {
+    if (!setEquals(codes, state)) state = codes;
+  }
 }
 
-final mapFocusProvider =
-    NotifierProvider.autoDispose<MapFocusNotifier, String?>(MapFocusNotifier.new);
+final mapInViewProvider =
+    NotifierProvider.autoDispose<MapInViewNotifier, Set<String>>(MapInViewNotifier.new);
 
 /// Where the numbers come from. Tests and the benchmark override it with
 /// SampleMapStatsRepository.
@@ -62,9 +66,12 @@ class MapSelectionNotifier extends Notifier<MapSelection> {
   void selectCountry(String code) =>
       state = MapSelection(country: code, request: state.request + 1);
 
-  void selectCity(String cityId) {
-    if (state.country == null) return;
-    state = MapSelection(country: state.country, cityId: cityId, request: state.request + 1);
+  /// A city of the selected country (the sheet), or of [country] (a pin on the map,
+  /// which selects that country too).
+  void selectCity(String cityId, {String? country}) {
+    final code = country ?? state.country;
+    if (code == null) return;
+    state = MapSelection(country: code, cityId: cityId, request: state.request + 1);
   }
 
   void clear() {

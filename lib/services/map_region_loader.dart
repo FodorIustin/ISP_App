@@ -11,11 +11,19 @@ import 'map_asset_loader.dart' show decodeDeltas;
 String regionAsset(String countryCode) => 'assets/map/regions/$countryCode.json';
 
 /// Loads one country's regions (file format: scripts/map/regions.mjs). Decoded in a
-/// background isolate, like the map itself.
-Future<MapRegions> loadMapRegions(AssetBundle bundle, String countryCode) async {
-  final source = await bundle.loadString(regionAsset(countryCode), cache: false);
-  return _build(await Isolate.run(() => _decode(source)));
+/// background isolate, like the map itself, one file at a time: zooming into Europe
+/// asks for dozens at once, and they then appear one by one instead of all starting
+/// an isolate together.
+Future<MapRegions> loadMapRegions(AssetBundle bundle, String countryCode) {
+  final next = _queue.then((_) async {
+    final source = await bundle.loadString(regionAsset(countryCode), cache: false);
+    return _build(await Isolate.run(() => _decode(source)));
+  });
+  _queue = next.then((_) {}, onError: (_) {});
+  return next;
 }
+
+Future<void> _queue = Future.value();
 
 /// Same without the isolate (tests).
 MapRegions decodeMapRegions(String source) => _build(_decode(source));

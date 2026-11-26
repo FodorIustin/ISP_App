@@ -1,6 +1,7 @@
 // Screenshots of the world map for design reviews. Not part of the app: a separate
 // entry point that opens the real WorldMapScreen on the local emulators (seed data,
-// docs/world-map.md) and steps through four views, printing "MAPSHOT <name>" when each
+// docs/world-map.md) and steps through five views (world, Europe, zoomed in, Romania and
+// Mongolia selected), printing "MAPSHOT <name>" when each
 // is ready and holding it for a while, so `xcrun simctl io booted screenshot` can catch it.
 //
 //   scripts/map-emulators.sh  &&  scripts/seed-map-emulators.sh
@@ -16,6 +17,7 @@ import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/emulators.dart';
 import 'package:my_app/services/map_camera.dart';
+import 'package:my_app/services/map_projection.dart';
 
 /// How long each view stays on screen after its MAPSHOT line.
 const _hold = Duration(seconds: 8);
@@ -101,6 +103,13 @@ class _ShotsState extends State<_Shots> {
     camera.value = MapCamera.fit(MapCamera.europe, viewport, minScale: 0);
     await _wait(1500);
     await _shot('europe');
+
+    // zoomed in, nothing selected: push pins and region borders of every country in view
+    final ro = MapProjection.project(25.5, 45.6);
+    camera.value = MapCamera.centreOn(ro, MapCamera.minScale(viewport, const Size(4096, 2052)) * 4.5,
+        Offset.zero & viewport);
+    await _wait(4000); // regions load one by one
+    await _shot('zoomed');
 
     final select = widget.container.read(mapSelectionProvider.notifier);
     select.selectCountry('RO');

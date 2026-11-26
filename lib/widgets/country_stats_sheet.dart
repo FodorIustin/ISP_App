@@ -4,7 +4,7 @@ import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
 import 'world_map_palette.dart';
 
-const _p = WorldMapPalette.evening;
+const _p = WorldMapPalette.clearSky;
 
 /// The draggable sheet that slides up when a country is selected. It sits in a
 /// Stack above the map, so the visible part of the map stays interactive.
