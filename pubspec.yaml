@@ -51,3 +51,15 @@ flutter:
     - assets/map/cities.json
     - assets/map/water.json
     - assets/map/regions/
+    # Inter's licence, shown in the app's licence page (see main.dart)
+    - assets/fonts/inter/OFL.txt
+
+  # Inter (SIL Open Font License 1.1, assets/fonts/inter/OFL.txt), used by the world map
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600

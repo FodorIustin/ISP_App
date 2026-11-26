@@ -24,7 +24,7 @@ class WorldMapScreen extends ConsumerWidget {
     final stats = ref.watch(mapStatsProvider);
     final selection = ref.watch(mapSelectionProvider);
     final select = ref.read(mapSelectionProvider.notifier);
-    const palette = WorldMapPalette.day;
+    const palette = WorldMapPalette.evening;
     final focus = ref.watch(mapFocusProvider);
     final loadedRegions = ref.watch(_shownRegions((selection.country, focus)));
 
@@ -34,101 +34,99 @@ class WorldMapScreen extends ConsumerWidget {
     final ready = g != null && s != null;
     final error = geometry.error ?? stats.error;
 
-    return Scaffold(
-      backgroundColor: palette.ocean,
-      appBar: AppBar(
-        title: const Text('World map'),
-        backgroundColor: palette.bar,
-        foregroundColor: palette.barText,
-        surfaceTintColor: palette.bar,
-        elevation: 0,
-        actions: [
-          IconButton(
-            tooltip: 'Find a country',
-            icon: const Icon(Icons.search),
-            onPressed: ready && s.isNotEmpty ? () => _openSearch(context, g, s, select) : null,
-          ),
-        ],
-      ),
-      body: error != null && !ready
-          ? _Message('The map could not be loaded.\n$error', palette)
-          : !ready
-              ? _Loading(palette)
-              : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final sheetHeight = constraints.maxHeight * _sheetSize;
-                    final code = selection.country;
-                    return Stack(
-                      children: [
-                        Positioned.fill(
-                          child: WorldMapView(
-                            geometry: g,
-                            stats: s,
-                            selection: selection,
-                            bottomInset: code == null ? 0 : sheetHeight,
-                            palette: palette,
-                            regions: loadedRegions,
-                            onFocus: ref.read(mapFocusProvider.notifier).set,
-                            topInset: 52,
-                            legendInset: 64 + MediaQuery.paddingOf(context).bottom,
-                            onTapCity: select.selectCity,
-                            onTapCountry: (c) =>
-                                c == null ? select.clear() : select.selectCountry(c),
+    // Inter and this screen's own colours (docs/world-map.md, "Look")
+    return Theme(
+      data: palette.themeOf(context),
+      child: Scaffold(
+        backgroundColor: palette.ocean,
+        appBar: AppBar(
+          title: Text('World map', style: palette.ui(18, FontWeight.w600)),
+          backgroundColor: palette.surface,
+          foregroundColor: palette.text,
+          surfaceTintColor: palette.surface,
+          elevation: 0,
+          actions: [
+            IconButton(
+              tooltip: 'Find a country',
+              icon: const Icon(Icons.search),
+              onPressed: ready && s.isNotEmpty ? () => _openSearch(context, g, s, select) : null,
+            ),
+          ],
+        ),
+        body: error != null && !ready
+            ? _Message('The map could not be loaded.\n$error', palette)
+            : !ready
+                ? _Loading(palette)
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final sheetHeight = constraints.maxHeight * _sheetSize;
+                      final code = selection.country;
+                      return Stack(
+                        children: [
+                          Positioned.fill(
+                            child: WorldMapView(
+                              geometry: g,
+                              stats: s,
+                              selection: selection,
+                              bottomInset: code == null ? 0 : sheetHeight,
+                              palette: palette,
+                              regions: loadedRegions,
+                              onFocus: ref.read(mapFocusProvider.notifier).set,
+                              topInset: 52,
+                              legendInset: 64 + MediaQuery.paddingOf(context).bottom,
+                              onTapCity: select.selectCity,
+                              onTapCountry: (c) =>
+                                  c == null ? select.clear() : select.selectCountry(c),
+                            ),
                           ),
-                        ),
-                        Positioned(
-                            left: 12, right: 12, bottom: 0, child: _Legend(palette)),
-                        Positioned(
-                          left: 12,
-                          right: 12,
-                          top: 10,
-                          child: IgnorePointer(
-                            child: Column(
-                              children: [
-                                if (s.isNotEmpty) _Chip(_summary(s.values), palette, strong: true),
-                                if (_noteFor(live!) case final note?) ...[
-                                  const SizedBox(height: 6),
-                                  _Chip(note, palette),
+                          Positioned(
+                              left: 12, right: 12, bottom: 0, child: _Legend(palette)),
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            top: 10,
+                            child: IgnorePointer(
+                              child: Column(
+                                children: [
+                                  if (s.isNotEmpty) _Summary(mapSummary(s.values), palette),
+                                  if (_noteFor(live!) case final note?) ...[
+                                    const SizedBox(height: 6),
+                                    _Chip(note, palette),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                        Positioned.fill(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 250),
-                            transitionBuilder: (child, anim) => SlideTransition(
-                              position: Tween(begin: const Offset(0, 1), end: Offset.zero)
-                                  .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-                              child: child,
+                          Positioned.fill(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              transitionBuilder: (child, anim) => SlideTransition(
+                                position: Tween(begin: const Offset(0, 1), end: Offset.zero)
+                                    .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+                                child: child,
+                              ),
+                              child: code == null
+                                  ? const SizedBox.shrink()
+                                  : CountryStatsSheet(
+                                      // same sheet while switching countries; content updates
+                                      key: const ValueKey('country-sheet'),
+                                      countryName: g.names.countryName(code, Localizations.localeOf(context)),
+                                      stats: s[code],
+                                      noStatsText: _noStatsText(live),
+                                      cities: g.cities[code] ?? const [],
+                                      selectedCityId: selection.cityId,
+                                      onCityTap: select.selectCity,
+                                      onClose: select.clear,
+                                      initialSize: _sheetSize,
+                                    ),
                             ),
-                            child: code == null
-                                ? const SizedBox.shrink()
-                                : CountryStatsSheet(
-                                    // same sheet while switching countries; content updates
-                                    key: const ValueKey('country-sheet'),
-                                    countryName: g.names.countryName(code, Localizations.localeOf(context)),
-                                    stats: s[code],
-                                    noStatsText: _noStatsText(live),
-                                    cities: g.cities[code] ?? const [],
-                                    selectedCityId: selection.cityId,
-                                    onCityTap: select.selectCity,
-                                    onClose: select.clear,
-                                    initialSize: _sheetSize,
-                                  ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
+                        ],
+                      );
+                    },
+                  ),
+      ),
     );
-  }
-
-  static String _summary(Iterable<CountryStats> stats) {
-    final t = mapSummary(stats);
-    final countries = t.countries == 1 ? '1 country' : '${t.countries} countries';
-    return 'ISP teachers in $countries · ${t.online} online now';
   }
 
   static String? _noteFor(MapStats live) => switch (live.status) {
@@ -173,29 +171,106 @@ final _shownRegions = Provider.autoDispose
             code: ?ref.watch(mapRegionsProvider(code)).value,
         });
 
-/// A line above the map: the world totals, or a quiet note.
+/// A quiet note above the map (offline, nothing yet, about the borders).
 class _Chip extends StatelessWidget {
-  const _Chip(this.text, this.palette, {this.strong = false});
+  const _Chip(this.text, this.palette);
   final String text;
   final WorldMapPalette palette;
-  final bool strong;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       liveRegion: true,
-      child: Container(
+      child: _Surface(
+        palette: palette,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(color: palette.chip, borderRadius: BorderRadius.circular(16)),
-        child: Text(text,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: strong ? 13 : 12,
-                fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
-                color: strong ? palette.barText : palette.chipText)),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: palette.ui(12, FontWeight.w400, color: palette.textMuted),
+        ),
       ),
     );
   }
+}
+
+/// White, rounded, with a soft shadow: the summary, notes and the legend.
+class _Surface extends StatelessWidget {
+  const _Surface({required this.palette, required this.child, required this.padding});
+  final WorldMapPalette palette;
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    decoration: BoxDecoration(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(16),
+      boxShadow: [BoxShadow(color: palette.shadow, blurRadius: 8, offset: const Offset(0, 2))],
+    ),
+    child: child,
+  );
+}
+
+/// The world totals: "ISP teachers in 12 countries · 5 online now".
+class _Summary extends StatelessWidget {
+  const _Summary(this.totals, this.palette);
+  final ({int countries, int online}) totals;
+  final WorldMapPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = palette.ui(13, FontWeight.w500);
+    final number = palette.ui(13, FontWeight.w600, color: palette.number);
+    final c = totals.countries;
+    return Semantics(
+      liveRegion: true,
+      child: _Surface(
+        palette: palette,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Text.rich(
+          TextSpan(
+            style: text,
+            children: [
+              const TextSpan(text: 'ISP teachers in '),
+              TextSpan(text: '$c', style: number),
+              TextSpan(text: c == 1 ? ' country  ·  ' : ' countries  ·  '),
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 5),
+                  child: _OnlineRing(palette, size: 11),
+                ),
+              ),
+              TextSpan(text: '${totals.online}', style: number),
+              const TextSpan(text: ' online now'),
+            ],
+          ),
+          semanticsLabel:
+              'ISP teachers in $c ${c == 1 ? 'country' : 'countries'} · ${totals.online} online now',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+}
+
+/// The green ring, as in the map's "online now".
+class _OnlineRing extends StatelessWidget {
+  const _OnlineRing(this.palette, {this.size = 13});
+  final WorldMapPalette palette;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: palette.online, width: palette.onlineWidth),
+    ),
+  );
 }
 
 /// One compact line; the ⓘ shows the remark about borders.
@@ -211,8 +286,6 @@ class _LegendState extends State<_Legend> {
   bool _info = false;
 
   WorldMapPalette get _p => widget.palette;
-  TextStyle get _text =>
-      TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _p.chipText);
 
   @override
   Widget build(BuildContext context) {
@@ -228,44 +301,28 @@ class _LegendState extends State<_Legend> {
               _Chip('Illustrative map — borders are not authoritative.', _p),
               const SizedBox(height: 6),
             ],
-            DecoratedBox(
-              decoration: BoxDecoration(color: _p.chip, borderRadius: BorderRadius.circular(14)),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Teachers', style: _text),
-                      for (var b = 0; b <= teacherBucketLowerBounds.length; b++)
-                        _item(
-                          BoxDecoration(
-                            color: _p.fillFor(b),
-                            borderRadius: BorderRadius.circular(3),
-                            border: Border.all(color: WorldMapPalette.swatchOutline, width: 0.5),
-                          ),
-                          activityBucketLabel(b),
-                        ),
-                      _item(
-                        BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: _p.online, width: 3),
-                        ),
-                        'online',
+            _Surface(
+              palette: _p,
+              padding: const EdgeInsets.only(left: 12),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _item(_swatch(_p.land), 'No ISP teachers', first: true),
+                    _item(_swatch(_p.active), 'ISP teachers'),
+                    _item(_OnlineRing(_p), 'Online now'),
+                    SizedBox.square(
+                      dimension: 44,
+                      child: IconButton(
+                        tooltip: 'About this map',
+                        padding: EdgeInsets.zero,
+                        icon: Icon(Icons.info_outline, size: 18, color: _p.textMuted),
+                        onPressed: () => setState(() => _info = !_info),
                       ),
-                      SizedBox.square(
-                        dimension: 44,
-                        child: IconButton(
-                          tooltip: 'About this map',
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.info_outline, size: 18, color: _p.chipText),
-                          onPressed: () => setState(() => _info = !_info),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -275,17 +332,27 @@ class _LegendState extends State<_Legend> {
     );
   }
 
-  Widget _item(Decoration swatch, String label) => Padding(
-        padding: const EdgeInsets.only(left: 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(width: 13, height: 13, decoration: swatch),
-            const SizedBox(width: 4),
-            Text(label, style: _text),
-          ],
-        ),
-      );
+  Widget _swatch(Color color) => Container(
+    width: 13,
+    height: 13,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(3),
+      border: Border.all(color: _p.swatchOutline, width: 0.5),
+    ),
+  );
+
+  Widget _item(Widget swatch, String label, {bool first = false}) => Padding(
+    padding: EdgeInsets.only(left: first ? 0 : 12),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        swatch,
+        const SizedBox(width: 5),
+        Text(label, style: _p.ui(12, FontWeight.w500)),
+      ],
+    ),
+  );
 }
 
 class _Loading extends StatelessWidget {
@@ -298,13 +365,13 @@ class _Loading extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.public, size: 72, color: palette.footerText.withValues(alpha: 0.5)),
+          Icon(Icons.public, size: 72, color: palette.surface.withValues(alpha: 0.7)),
           const SizedBox(height: 12),
           SizedBox(
             width: 120,
             child: LinearProgressIndicator(
-              color: WorldMapPalette.teal,
-              backgroundColor: palette.chip,
+              color: palette.active,
+              backgroundColor: palette.surface,
             ),
           ),
         ],
@@ -323,7 +390,7 @@ class _Message extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(text,
-              textAlign: TextAlign.center, style: TextStyle(color: palette.footerText)),
+              textAlign: TextAlign.center, style: palette.ui(14, FontWeight.w400)),
         ),
       );
 }

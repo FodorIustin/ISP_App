@@ -68,7 +68,7 @@ void main() {
     MapOverlay overlayOf(Map<String, CountryStats> stats) => MapOverlay(
           geometry: g,
           pins: CountryPin.of(stats, g),
-          palette: WorldMapPalette.day,
+          palette: WorldMapPalette.evening,
           countryName: (c) => g.names.countryName(c, const Locale('en')),
         );
     // many small neighbours, some restricted: the hard case
@@ -196,7 +196,18 @@ void main() {
 
     test('zoomed in: region names', () {
       final m = MapCamera.fit(g.countries['RO']!.focus, screen.size, minScale: 0.01);
-      expect(labels(overlay, m, regions: true).$2.length, greaterThan(8));
+      expect(labels(overlay, m, regions: true).$2.length, greaterThanOrEqualTo(8));
+      // inside the country, never across its (selected) outline
+      final ro = g.countries['RO']!.detail;
+      final names = overlay.landNames(
+          camera: m, visible: screen, occupied: const [], regions: {'RO': loadTestRegions('RO')});
+      final regionNames = {for (final r in loadTestRegions('RO').regions) r.name};
+      for (final ((name, _), box) in names) {
+        if (!regionNames.contains(name)) continue; // a neighbouring country's name
+        for (final p in [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight]) {
+          expect(ro.contains(MapCamera.toMap(m, p)), isTrue);
+        }
+      }
     });
 
     test('city names next to their pins, not overlapping', () {

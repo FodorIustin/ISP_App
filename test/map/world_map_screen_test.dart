@@ -46,6 +46,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Text in the country sheet (the legend also says "Online now").
+  Finder inSheet(String text) =>
+      find.descendant(of: find.byType(CountryStatsSheet), matching: find.text(text));
+
   Matrix4 camera(WidgetTester tester) => tester
       .widget<InteractiveViewer>(find.byType(InteractiveViewer))
       .transformationController!
@@ -125,7 +129,7 @@ void main() {
   testWidgets('summary at the top; the borders remark is behind the info button', (tester) async {
     await pumpMap(tester);
     // Mongolia (restricted) is one of the 10 countries; 4+1+0+2+1+0+0+1+0 online
-    expect(find.text('ISP teachers in 10 countries · 9 online now'), findsOneWidget);
+    expect(find.bySemanticsLabel('ISP teachers in 10 countries · 9 online now'), findsOneWidget);
     expect(find.textContaining('not authoritative'), findsNothing);
     expect(tester.getSize(find.ancestor(
             of: find.byTooltip('About this map'), matching: find.byType(SizedBox)).first),
@@ -216,7 +220,7 @@ void main() {
     await tapMap(tester, ro);
     expect(find.text('Romania'), findsOneWidget);
     expect(find.text('42'), findsOneWidget); // teachers
-    expect(find.text('Online now'), findsOneWidget);
+    expect(inSheet('Online now'), findsOneWidget);
     expect(find.text('Bucharest'), findsOneWidget);
     expect(find.text('Other cities'), findsOneWidget);
 
@@ -239,7 +243,7 @@ void main() {
 
     expect(find.text('Mongolia'), findsOneWidget);
     expect(find.text('Fewer than 3'), findsOneWidget);
-    expect(find.text('Online now'), findsNothing);
+    expect(inSheet('Online now'), findsNothing);
     expect(find.text('Cities'), findsNothing);
     expect(find.textContaining('only the total is shown'), findsOneWidget);
   });

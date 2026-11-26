@@ -60,12 +60,13 @@ class MapPin {
     return members.any((m) => m.teachers == null) ? '$sum+' : '$sum';
   }();
 
-  double get height => isCluster ? 28 : 22;
-  double get width => math.max(height, 12 + text.length * 7.2 + (isCluster ? 4 : 0));
+  /// A white circle; a long number (100+) stretches it sideways.
+  double get height => isCluster ? 34 : 28;
+  double get width => math.max(height, 12 + text.length * (isCluster ? 7.4 : 6.8));
   Rect box(Offset at) => Rect.fromCenter(center: at, width: width, height: height);
 
-  /// With the online ring at its widest.
-  Rect outer(Offset at) => box(at).inflate(online ? 6 : 2);
+  /// With the online ring at its widest, or the shadow.
+  Rect outer(Offset at) => box(at).inflate(online ? 6 : 3);
 }
 
 /// Everything drawn in *screen* pixels above the land (pins and names), and where it
@@ -104,26 +105,18 @@ class MapOverlay {
       if (c.detail.contains(c.focus.center)) c.code: c.focus.center,
   };
 
-  late final TextStyle countryStyle = _style(palette.label, 11, FontWeight.w600, palette.labelHalo);
-  late final TextStyle pinNameStyle = _style(palette.label, 11, FontWeight.w600, null);
-  late final TextStyle regionStyle = _style(palette.label, 10, FontWeight.w500, palette.labelHalo);
-  late final TextStyle regionOnTealStyle =
-      _style(palette.labelOnTeal, 10, FontWeight.w500, palette.labelOnTealHalo);
-  late final TextStyle cityStyle =
-      _style(palette.labelOnTeal, 12, FontWeight.w700, palette.labelOnTealHalo);
-  late final TextStyle pinStyle = _style(palette.pinText, 11, FontWeight.w700, null);
-  late final TextStyle clusterStyle = _style(palette.clusterText, 12, FontWeight.w700, null);
-  late final TextStyle bubbleStyle = _style(palette.chipText, 13, FontWeight.w600, null);
+  /// Countries without teachers (zoomed in only).
+  late final TextStyle countryStyle = palette.mapName(11.5, FontWeight.w600);
 
-  static TextStyle _style(Color color, double size, FontWeight weight, Color? halo) => TextStyle(
-        color: color,
-        fontSize: size,
-        fontWeight: weight,
-        height: 1.1,
-        shadows: halo == null
-            ? null
-            : [Shadow(color: halo, blurRadius: 3), Shadow(color: halo, blurRadius: 1.5)],
-      );
+  /// Countries with teachers, next to their pin.
+  late final TextStyle pinNameStyle = palette.mapName(13, FontWeight.w600);
+  late final TextStyle selectedStyle = palette.mapName(15, FontWeight.w600);
+  late final TextStyle regionStyle =
+      palette.mapName(11, FontWeight.w500, color: palette.regionLabel);
+  late final TextStyle cityStyle = palette.mapName(12, FontWeight.w600);
+  late final TextStyle pinStyle = palette.ui(12, FontWeight.w600, color: palette.pinText);
+  late final TextStyle clusterStyle = palette.ui(13, FontWeight.w600, color: palette.pinText);
+  late final TextStyle bubbleStyle = palette.ui(13, FontWeight.w600);
 
   TextPainter text(String s, TextStyle style) => _texts[(s, style)] ??= TextPainter(
         text: TextSpan(text: s, style: style),
@@ -231,9 +224,34 @@ class MapOverlay {
           () {
             final name = countryName(pin.members.single.code);
             final t = text(name, pinNameStyle);
-            final size = Size(t.width + 8, t.height + 4);
-            return LabelCandidate((name, t), _around(at, pin.outer(at).size, size, visible));
+            return LabelCandidate((name, t), _around(at, pin.outer(at).size, t.size, visible));
           }(),
+      ],
+      visible: visible,
+      occupied: occupied,
+    );
+  }
+
+  /// The selected country's name, larger, on the country (it has no pin then).
+  List<((String, TextPainter), Rect)> selectedName(
+      Matrix4 camera, String? selected, Rect visible, List<Rect> occupied) {
+    final c = selected == null ? null : geometry.countries[selected];
+    if (c == null) return const [];
+    final name = countryName(c.code);
+    final t = text(name, selectedStyle);
+    final at = [
+      MapCamera.toScreen(camera, c.label),
+      if (_middle[c.code] case final middle?) MapCamera.toScreen(camera, middle),
+    ];
+    return placeLabels(
+      [
+        LabelCandidate((name, t), [
+          for (final p in at) ...[
+            _centred(p, t.size),
+            _centred(p + Offset(0, -t.height * 1.4), t.size),
+            _centred(p + Offset(0, t.height * 1.4), t.size),
+          ],
+        ]),
       ],
       visible: visible,
       occupied: occupied,
@@ -247,12 +265,14 @@ class MapOverlay {
     required Rect visible,
     required List<Rect> occupied,
     required Map<String, MapRegions> regions,
+    String? selected,
   }) {
     final scale = MapCamera.scaleOf(camera);
     final candidates = <LabelCandidate<(String, TextPainter)>>[];
 
     if (scale >= otherNamesFrom) {
       for (final c in _others) {
+        if (c.code == selected) continue; // see selectedName
         if (regions.containsKey(c.code)) continue; // its regions' names instead
         final t = text(countryName(c.code), countryStyle);
         // a name may stick out of its country a little
@@ -265,7 +285,12 @@ class MapOverlay {
       }
     }
     regions.forEach((code, r) {
-      final style = _active.contains(code) ? regionOnTealStyle : regionStyle;
+      final country = geometry.countries[code]?.detail;
+      // a region's name stays inside its country, clear of the (selected) outline
+      bool inside(Rect box) =>
+          country == null ||
+          [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight, box.centerLeft, box.centerRight]
+              .every((p) => country.contains(MapCamera.toMap(camera, p)));
       final bySize = [...r.regions]
         ..sort((a, b) => (b.bounds.width * b.bounds.height)
             .compareTo(a.bounds.width * a.bounds.height));
@@ -273,9 +298,11 @@ class MapOverlay {
         if (region.name.isEmpty) continue;
         final at = MapCamera.toScreen(camera, region.label);
         if (!visible.contains(at)) continue;
-        final t = text(region.name, style);
+        final t = text(region.name, regionStyle);
         if (t.width > region.bounds.width * scale * 1.1) continue;
-        candidates.add(LabelCandidate((region.name, t), [_centred(at, t.size)]));
+        final box = _centred(at, t.size);
+        if (!inside(box.inflate(3))) continue;
+        candidates.add(LabelCandidate((region.name, t), [box]));
       }
     });
     return placeLabels(candidates, visible: visible, occupied: occupied);
@@ -340,7 +367,7 @@ class WorldMapOverlayPainter extends CustomPainter {
     }
     final cityPins = [
       for (final c in cities)
-        (c, MapCamera.toScreen(m, c.position), c.id == highlightedCityId ? 8.5 : 6.0),
+        (c, MapCamera.toScreen(m, c.position), c.id == highlightedCityId ? 9.0 : 7.0),
     ]..sort((a, b) => b.$3.compareTo(a.$3)); // the highlighted one gets its name first
     for (final (_, at, r) in cityPins) {
       occupied.add(Rect.fromCircle(center: at, radius: r));
@@ -348,24 +375,29 @@ class WorldMapOverlayPainter extends CustomPainter {
 
     // names first, pins on top
     if (drop.value >= 1) {
+      final selectedName = overlay.selectedName(m, selected, visible, occupied);
+      occupied.addAll([for (final (_, box) in selectedName) box]);
       final cityNames = overlay.cityLabels(cityPins, visible, occupied);
       occupied.addAll([for (final (_, box) in cityNames) box]);
       final pinNames = overlay.pinNames(pins, visible, occupied);
       occupied.addAll([for (final (_, box) in pinNames) box]);
-      for (final ((_, text), box) in overlay.landNames(
-          camera: m, visible: visible, occupied: occupied, regions: regions)) {
-        text.paint(canvas, box.topLeft);
-      }
-      for (final ((_, text), box) in pinNames) {
-        canvas.drawRRect(
-            RRect.fromRectAndRadius(box, const Radius.circular(5)), fill..color = _p.labelChip);
-        text.paint(canvas, box.topLeft + const Offset(4, 2));
-      }
-      for (final ((_, text), box) in cityNames) {
+      for (final ((_, text), box) in [
+        ...overlay.landNames(
+            camera: m, visible: visible, occupied: occupied, regions: regions, selected: selected),
+        ...pinNames,
+        ...cityNames,
+        ...selectedName,
+      ]) {
         text.paint(canvas, box.topLeft);
       }
     }
 
+    final shadow = Paint()
+      ..color = _p.pinShadow
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
+    ring
+      ..strokeWidth = 1
+      ..color = _p.pinOutline;
     for (var i = 0; i < pins.length; i++) {
       final (pin, target) = pins[i];
       if (!screen.inflate(40).contains(target)) continue;
@@ -374,23 +406,19 @@ class WorldMapOverlayPainter extends CustomPainter {
       final at = target - Offset(0, 70 * (1 - Curves.easeOutBack.transform(t)));
       final box = pin.box(at);
       final shape = RRect.fromRectAndRadius(box, Radius.circular(box.height / 2));
-      canvas.drawRRect(shape, fill..color = pin.isCluster ? _p.cluster : _p.pin);
-      canvas.drawRRect(
-          shape,
-          ring
-            ..strokeWidth = pin.isCluster ? 2 : 1.5
-            ..color = pin.isCluster ? _p.clusterOutline : _p.pinOutline);
+      canvas.drawRRect(shape.shift(const Offset(0, 1.5)), shadow);
+      canvas.drawRRect(shape, fill..color = _p.pin);
+      canvas.drawRRect(shape, ring);
       final text = overlay.text(pin.text, pin.isCluster ? overlay.clusterStyle : overlay.pinStyle);
       text.paint(canvas, at - Offset(text.width / 2, text.height / 2));
     }
 
-    ring
-      ..strokeWidth = 1.5
-      ..color = _p.pinOutline;
     for (final (_, at, r) in cityPins.reversed) {
       if (!screen.inflate(20).contains(at)) continue;
-      canvas.drawCircle(at, r, fill..color = _p.cityPin);
+      canvas.drawCircle(at + const Offset(0, 1), r, shadow);
+      canvas.drawCircle(at, r, fill..color = _p.pin);
       canvas.drawCircle(at, r, ring);
+      canvas.drawCircle(at, r * 0.45, fill..color = _p.cityDot);
     }
 
     final region = tappedRegion;
@@ -403,8 +431,9 @@ class WorldMapOverlayPainter extends CustomPainter {
           visible,
           double.infinity);
       final shape = RRect.fromRectAndRadius(box, const Radius.circular(8));
-      canvas.drawRRect(shape, fill..color = _p.chip.withValues(alpha: 1));
-      canvas.drawRRect(shape, ring..color = _p.selectedOutline);
+      canvas.drawRRect(shape.shift(const Offset(0, 1.5)), shadow);
+      canvas.drawRRect(shape, fill..color = _p.surface);
+      canvas.drawRRect(shape, ring);
       t.paint(canvas, box.center - Offset(t.width / 2, t.height / 2));
     }
   }
@@ -422,7 +451,7 @@ class WorldMapOverlayPainter extends CustomPainter {
       old.insets != insets;
 }
 
-/// The Gold "online now" rings. Separate, under the pins, so their slow pulse repaints
+/// The green "online now" rings. Separate, under the pins, so their slow pulse repaints
 /// only a few outlines and not the names.
 class MapOnlinePainter extends CustomPainter {
   MapOnlinePainter({
@@ -448,8 +477,8 @@ class MapOnlinePainter extends CustomPainter {
     final t = Curves.easeInOut.transform(pulse.value);
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..color = overlay.palette.online.withValues(alpha: 1 - 0.25 * t);
+      ..strokeWidth = overlay.palette.onlineWidth
+      ..color = overlay.palette.online.withValues(alpha: 1 - 0.35 * t);
     for (final (pin, at) in overlay.pinsAt(camera.value, selected)) {
       if (!pin.online || !screen.contains(at)) continue;
       final box = pin.box(at).inflate(2.5 + 2 * t);

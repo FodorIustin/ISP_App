@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/map_stats.dart';
 import 'world_map_palette.dart';
 
+const _p = WorldMapPalette.evening;
+
 /// One country in the search list.
 typedef CountrySearchEntry = ({String code, String name, CountryStats stats});
 
@@ -14,11 +16,12 @@ Future<String?> showCountrySearch(BuildContext context, List<CountrySearchEntry>
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: WorldMapPalette.sheet,
+    backgroundColor: _p.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (_) => _CountrySearchSheet(entries: entries),
+    // Inter and the map's colours, like the screen that opens it
+    builder: (context) => Theme(data: _p.themeOf(context), child: _CountrySearchSheet(entries: entries)),
   );
 }
 
@@ -56,7 +59,7 @@ class _CountrySearchSheetState extends State<_CountrySearchSheet> {
                   hintText: 'Find a country',
                   prefixIcon: const Icon(Icons.search),
                   filled: true,
-                  fillColor: WorldMapPalette.sheetSurface,
+                  fillColor: _p.surfaceTint,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -71,7 +74,7 @@ class _CountrySearchSheetState extends State<_CountrySearchSheet> {
                         widget.entries.isEmpty
                             ? 'No country has teachers yet.'
                             : 'No country with teachers matches “$_query”.',
-                        style: const TextStyle(color: WorldMapPalette.sheetMuted),
+                        style: TextStyle(color: _p.textMuted),
                         textAlign: TextAlign.center,
                       ),
                     )
@@ -84,14 +87,14 @@ class _CountrySearchSheetState extends State<_CountrySearchSheet> {
                             width: 14,
                             height: 14,
                             decoration: BoxDecoration(
-                              color: WorldMapPalette.day.fillFor(e.stats.bucket),
+                              color: _p.active,
                               borderRadius: BorderRadius.circular(3),
                             ),
                           ),
                           title: Text(e.name),
                           trailing: Text(
                             e.stats.fewerThan3 ? 'Fewer than 3' : '${e.stats.teachers}',
-                            style: const TextStyle(color: WorldMapPalette.sheetMuted),
+                            style: TextStyle(color: _p.textMuted),
                           ),
                           onTap: () => Navigator.of(context).pop(e.code),
                         );

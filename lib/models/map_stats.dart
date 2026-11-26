@@ -89,28 +89,4 @@ class CountryStats {
   final int otherCities;
 
   bool get isRestricted => cities == null;
-
-  /// Colour step on the map (see [activityBucket]).
-  int get bucket => fewerThan3 ? 1 : activityBucket(teachers ?? 0);
-}
-
-/// Lower bounds of the map's colour steps, in teachers per country:
-/// 1–4, 5–14, 15+. Change the steps here only.
-const List<int> teacherBucketLowerBounds = [1, 5, 15];
-
-/// 0 = no teachers, then 1, 2, 3 for the steps in [teacherBucketLowerBounds].
-int activityBucket(int teachers) {
-  var bucket = 0;
-  for (var i = 0; i < teacherBucketLowerBounds.length; i++) {
-    if (teachers >= teacherBucketLowerBounds[i]) bucket = i + 1;
-  }
-  return bucket;
-}
-
-/// Legend text for a bucket: "0", "1–4", "5–14", "15+".
-String activityBucketLabel(int bucket) {
-  if (bucket == 0) return '0';
-  final low = teacherBucketLowerBounds[bucket - 1];
-  if (bucket == teacherBucketLowerBounds.length) return '$low+';
-  return '$low–${teacherBucketLowerBounds[bucket] - 1}';
 }

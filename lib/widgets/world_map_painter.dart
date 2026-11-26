@@ -15,7 +15,7 @@ import 'world_map_palette.dart';
 class WorldMapPainter extends CustomPainter {
   WorldMapPainter({
     required this.geometry,
-    required this.buckets,
+    required this.active,
     required this.palette,
     required this.strokeScale,
     required this.useDetail,
@@ -25,8 +25,9 @@ class WorldMapPainter extends CustomPainter {
 
   final MapGeometry geometry;
 
-  /// Colour step per ISO code, for countries with teachers.
-  final Map<String, int> buckets;
+  /// ISO codes of the countries with teachers: all drawn in one colour, whatever
+  /// their number.
+  final Set<String> active;
   final WorldMapPalette palette;
   final double strokeScale;
   final bool useDetail;
@@ -46,25 +47,9 @@ class WorldMapPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round;
 
     Path shape(MapCountryShape c) => useDetail ? c.detail : c.world;
-    final active = [
-      for (final code in buckets.keys) ?geometry.countries[code],
-    ];
 
     for (final c in geometry.countries.values) {
-      if (buckets.containsKey(c.code)) continue;
-      fill.color = palette.land;
-      canvas.drawPath(shape(c), fill);
-    }
-    // the glow lies over the neighbours and the sea, under the countries themselves
-    stroke.color = palette.glow;
-    for (final w in palette.glowWidths) {
-      stroke.strokeWidth = w / strokeScale;
-      for (final c in active) {
-        canvas.drawPath(shape(c), stroke);
-      }
-    }
-    for (final c in active) {
-      fill.color = palette.fillFor(buckets[c.code]!);
+      fill.color = palette.fillFor(hasTeachers: active.contains(c.code));
       canvas.drawPath(shape(c), fill);
     }
 
@@ -110,6 +95,28 @@ class WorldMapPainter extends CustomPainter {
 
     final sel = selected == null ? null : geometry.countries[selected];
     if (sel != null) {
+      // everything else fades: the sea laid over it at 45% is the land at 55% (the sea
+      // itself doesn't change)
+      final world = Offset.zero & size;
+      canvas.save();
+      canvas.clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(world.inflate(world.longestSide))
+          ..addPath(shape(sel), Offset.zero),
+      );
+      canvas.drawRect(
+        world.inflate(world.longestSide),
+        fill..color = palette.ocean.withValues(alpha: 1 - palette.othersOpacity),
+      );
+      canvas.restore();
+
+      canvas.drawPath(
+        shape(sel),
+        stroke
+          ..color = palette.selectedHalo
+          ..strokeWidth = palette.selectedHaloWidth / strokeScale,
+      );
       canvas.drawPath(
         shape(sel),
         stroke
@@ -122,7 +129,7 @@ class WorldMapPainter extends CustomPainter {
   @override
   bool shouldRepaint(WorldMapPainter old) =>
       old.geometry != geometry ||
-      old.buckets != buckets ||
+      old.active != active ||
       old.palette != palette ||
       old.strokeScale != strokeScale ||
       old.useDetail != useDetail ||

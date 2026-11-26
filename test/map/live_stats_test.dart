@@ -198,7 +198,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('open sheet and colours follow the numbers', (tester) async {
+    testWidgets('open sheet and the numbers follow the data', (tester) async {
       await pump(tester, MapStats({'RO': ro(4, 1)}));
       ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)))
           .read(mapSelectionProvider.notifier)
@@ -210,7 +210,7 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(find.text('1'), findsNothing);
       final view = tester.widget<WorldMapView>(find.byType(WorldMapView));
-      expect(view.stats['RO']!.bucket, 3); // was 1
+      expect(view.stats['RO']!.teachers, 21); // was 4: one colour, the pin has the number
     });
 
     testWidgets('no teachers anywhere', (tester) async {
@@ -246,7 +246,7 @@ void main() {
       expect(find.textContaining('offline'), findsNothing);
       await selectFrance(tester);
       expect(find.text("The numbers couldn't be loaded."), findsOneWidget);
-      expect(find.textContaining('No ISP teachers'), findsNothing);
+      expect(find.textContaining('No ISP teachers here'), findsNothing);
     });
 
     testWidgets('unavailable with the last numbers: a country without any is still "none"',

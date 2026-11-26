@@ -13,7 +13,8 @@ entry card on the home screen under Documents. Branch `feature/world-map`.
 | 5 | Realtime presence + aggregation (Firebase) | built and tested in the emulators; **not deployed** |
 | 6 | Wire the map to Firebase | done, tested on the emulators |
 | 7 | Wrap-up | done |
-| 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done (for review) |
+| 8 | Redesign: blues, lakes and rivers, regions, country pins, names, touch | done |
+| 9 | Final palette "Evening Mediterranean", Inter, sheet and legend polish | done (for review) |
 
 ## Before release
 
@@ -79,13 +80,32 @@ from the coarser 1:50m data. No numbers per region, ever (privacy). Grey areas: 
 at least half inside one is left out, and grey is drawn over regions; the build prints
 every region left out.
 
-### Look
+### Look ("Evening Mediterranean")
 
-All colours are in `lib/widgets/world_map_palette.dart`: navy land, light sea, three steps
-up to Teal for countries with teachers. Lakes and main rivers (`water.json`,
-`scripts/map/water.mjs`, Natural Earth 1:50m) are only drawn, never tapped; rivers from a
-little above world zoom. Region borders are drawn only for a selected country or one that
-fills the screen, never at world zoom.
+Every colour, stroke and font of the map screen is in `lib/widgets/world_map_palette.dart`
+(`WorldMapPalette.evening`). On purpose this screen uses **no ISP brand colours** (no Gold,
+Orange or Teal on the map, sheet, legend or summary; a test checks it).
+
+- Sea and lakes `#A9BCE0`; countries without teachers `#6E86C2`; **every** country with
+  teachers `#3651A8`, whatever the number (no count steps any more: the number is on the
+  pin); grey (disputed) areas `#949DB3`, no names, not tappable.
+- Borders white 55%, 0.8 pt; region borders white 28%, thinner; rivers (zoomed in) the sea
+  colour at 70%. Widths stay the same on screen at any zoom.
+- Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
+  to 55% (the sea laid over it at 45%).
+- Online now: a pulsing `#3DD68C` ring. As text on white, green is `#1A7F50` (5.0:1; the
+  `#1E8E5A` first suggested measures 4.1:1).
+- Font: Inter (SIL Open Font License), bundled in `assets/fonts/inter/` (Regular, Medium,
+  SemiBold; no package). Its licence is registered in `main.dart`, so it appears on the
+  app's licences page. Names on the map are white with a thin dark halo.
+
+Lakes and main rivers (`water.json`, `scripts/map/water.mjs`, Natural Earth 1:50m) are only
+drawn, never tapped; rivers from a little above world zoom. Region borders are drawn only for
+a selected country or one that fills the screen, never at world zoom.
+
+To take design screenshots on the emulators: `benchmark/world_map_screenshots.dart` (how to
+run it is at the top of the file) shows the world, Europe, Romania and Mongolia in turn and
+prints `MAPSHOT <name>` for each; `xcrun simctl io booted screenshot x.png` catches it.
 
 ### Pins and names
 
@@ -94,7 +114,7 @@ fills the screen, never at world zoom.
   have 44×44 too, but don't merge: between close cities the nearer one wins.
 - A cluster shows the sum. A "fewer than 3" country counts as 1 in it and adds a "+"
   ("6+" = at least 6): the app never learns, and never shows, its real number.
-- Gold ring = someone is online. It pulses, and pins drop in on opening, unless the
+- Green ring = someone is online. It pulses, and pins drop in on opening, unless the
   phone's "reduce motion" is on.
 - Names: at world zoom only countries with a pin of their own; others from
   `MapOverlay.otherNamesFrom`. Never overlapping, over a pin, or cut off.

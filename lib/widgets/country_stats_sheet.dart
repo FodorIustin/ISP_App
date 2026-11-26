@@ -4,9 +4,7 @@ import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
 import 'world_map_palette.dart';
 
-const _ink = WorldMapPalette.sheetText;
-const _muted = WorldMapPalette.sheetMuted;
-const _surface = WorldMapPalette.sheetSurface;
+const _p = WorldMapPalette.evening;
 
 /// The draggable sheet that slides up when a country is selected. It sits in a
 /// Stack above the map, so the visible part of the map stays interactive.
@@ -57,9 +55,9 @@ class CountryStatsSheet extends StatelessWidget {
         snap: true,
         snapSizes: [initialSize],
         builder: (context, scroll) => Material(
-          color: WorldMapPalette.sheet,
+          color: _p.surface,
           elevation: 12,
-          shadowColor: WorldMapPalette.sheetShadow,
+          shadowColor: _p.shadow,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           clipBehavior: Clip.antiAlias,
           child: ListView(
@@ -73,7 +71,7 @@ class CountryStatsSheet extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
-                    color: WorldMapPalette.sheetHandle,
+                    color: _p.handle,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -81,13 +79,11 @@ class CountryStatsSheet extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(countryName,
-                        style: const TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w600, color: _ink)),
+                    child: Text(countryName, style: _p.ui(24, FontWeight.w600)),
                   ),
                   IconButton(
                     tooltip: 'Close',
-                    icon: const Icon(Icons.close, color: _muted),
+                    icon: Icon(Icons.close, color: _p.textMuted),
                     onPressed: onClose,
                   ),
                 ],
@@ -109,8 +105,7 @@ class CountryStatsSheet extends StatelessWidget {
     if (s == null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(noStatsText,
-            style: const TextStyle(fontSize: 14, color: _muted)),
+        child: Text(noStatsText, style: _p.ui(15, FontWeight.w400, color: _p.textMuted)),
       );
     }
 
@@ -143,25 +138,24 @@ class CountryStatsSheet extends StatelessWidget {
                 child: _StatTile(
                   label: 'Online now',
                   value: '${s.online}',
-                  dot: s.online! > 0 ? WorldMapPalette.gold : null,
+                  online: s.online! > 0,
                 ),
               ),
             ],
           ],
         ),
         if (s.isRestricted)
-          const Padding(
-            padding: EdgeInsets.only(top: 14),
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
             child: Text(
               'To protect teachers, only the total is shown for this country.',
-              style: TextStyle(fontSize: 13, color: _muted),
+              style: _p.ui(14, FontWeight.w400, color: _p.textMuted),
             ),
           )
         else ...[
-          const SizedBox(height: 18),
-          const Text('Cities',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _ink)),
-          const SizedBox(height: 6),
+          const SizedBox(height: 20),
+          Text('Cities', style: _p.ui(15, FontWeight.w600)),
+          const SizedBox(height: 4),
           for (final (city, n) in rows)
             _CityRow(
               name: city.displayName,
@@ -171,7 +165,8 @@ class CountryStatsSheet extends StatelessWidget {
             ),
           if (other > 0) _CityRow(name: 'Other cities', count: other),
           if (rows.isEmpty && other == 0)
-            const Text('No cities to show yet.', style: TextStyle(fontSize: 13, color: _muted)),
+            Text('No cities to show yet.',
+                style: _p.ui(14, FontWeight.w400, color: _p.textMuted)),
         ],
       ],
     );
@@ -179,41 +174,49 @@ class CountryStatsSheet extends StatelessWidget {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.label, required this.value, this.dot});
+  const _StatTile({required this.label, required this.value, this.online = false});
 
   final String label;
   final String value;
-  final Color? dot;
+
+  /// Shows the green ring next to the label.
+  final bool online;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(color: _p.surfaceTint, borderRadius: BorderRadius.circular(14)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: _p.ui(30, FontWeight.w600, color: _p.number)),
+          ),
+          const SizedBox(height: 4),
           Row(
             children: [
-              if (dot != null) ...[
+              if (online) ...[
                 Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                  width: 11,
+                  height: 11,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: _p.online, width: _p.onlineWidth),
+                  ),
                 ),
                 const SizedBox(width: 6),
               ],
               Flexible(
-                child: Text(value,
-                    style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: WorldMapPalette.royalBlue)),
+                child: Text(
+                  label,
+                  style: _p.ui(13, FontWeight.w500, color: online ? _p.onlineText : _p.textMuted),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
         ],
       ),
     );
@@ -233,20 +236,19 @@ class _CityRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      minTileHeight: 52,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
       selected: selected,
-      selectedTileColor: WorldMapPalette.sheetSelected,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      selectedTileColor: _p.selectedRow,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       leading: Icon(
         onTap == null ? Icons.more_horiz : Icons.place,
-        color: onTap == null ? _muted : WorldMapPalette.orange,
-        size: 20,
+        color: onTap == null ? _p.textMuted : _p.active,
+        size: 22,
       ),
-      minLeadingWidth: 20,
-      title: Text(name, style: const TextStyle(fontSize: 14, color: _ink)),
-      trailing: Text('$count',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _ink)),
+      minLeadingWidth: 22,
+      title: Text(name, style: _p.ui(16, FontWeight.w500)),
+      trailing: Text('$count', style: _p.ui(16, FontWeight.w600, color: _p.number)),
       onTap: onTap,
     );
   }

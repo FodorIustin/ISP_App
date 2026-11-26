@@ -37,7 +37,7 @@ class WorldMapView extends StatefulWidget {
     required this.onTapCity,
     required this.onFocus,
     this.regions = const {},
-    this.palette = WorldMapPalette.day,
+    this.palette = WorldMapPalette.evening,
   });
 
   final MapGeometry geometry;
@@ -99,7 +99,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
 
   // derived from stats, recomputed only when stats change
   Map<String, CountryStats>? _statsSeen;
-  Map<String, int> _buckets = const {};
+  Set<String> _active = const {};
   MapOverlay? _overlay;
   List<MapCity> _cities = const [];
   String? _citiesOf;
@@ -404,7 +404,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
     if (!identical(_statsSeen, widget.stats)) {
       _statsChanged = _statsSeen != null;
       _statsSeen = widget.stats;
-      _buckets = {for (final s in widget.stats.values) s.code: s.bucket};
+      _active = {for (final s in widget.stats.values) s.code};
       _dropOverlay();
       _citiesOf = null;
     }
@@ -495,7 +495,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
                         isComplex: true,
                         painter: WorldMapPainter(
                           geometry: _g,
-                          buckets: _buckets,
+                          active: _active,
                           palette: widget.palette,
                           strokeScale: _strokeScale,
                           useDetail: _useDetail,
