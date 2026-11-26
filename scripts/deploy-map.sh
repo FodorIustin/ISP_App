@@ -23,9 +23,22 @@ gcloud iam service-accounts describe "$FN_SA" >/dev/null
 # Cloud Scheduler, both of which call the function as isp-functions
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$FN_SA" \
   --role roles/eventarc.eventReceiver --condition None >/dev/null
-gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$FN_SA" \
-  --role roles/run.invoker --condition None >/dev/null
-echo "isp-functions: may receive events and be invoked by the scheduler"
+MAP_SERVICES="onpresencechanged recountmapteachers reconcilemapstats onmapprivacywritten"
+if gcloud run services describe onpresencechanged --region us-central1 >/dev/null 2>&1; then
+  # already deployed once: may invoke only the 4 map functions (docs/deploy-world-map.md,
+  # step 6), never the whole project
+  for s in $MAP_SERVICES; do
+    gcloud run services add-iam-policy-binding "$s" --region us-central1 \
+      --member "serviceAccount:$FN_SA" --role roles/run.invoker >/dev/null
+  done
+  echo "isp-functions: may receive events; may invoke the 4 map functions only"
+else
+  # first deploy: the functions don't exist yet, so per-function bindings are impossible;
+  # narrow it right after (docs/deploy-world-map.md, step 6)
+  gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$FN_SA" \
+    --role roles/run.invoker --condition None >/dev/null
+  echo "isp-functions: may receive events and invoke (project-wide for now: narrow it after this deploy)"
+fi
 
 say "function tests"
 (cd functions && npm ci --no-audit --no-fund --loglevel=error && npm test --silent)

@@ -56,3 +56,5 @@ scripts/map/node_modules/
 
 # personal Claude Code permissions (never commit)
 .claude/settings.local.json
+# backfill change logs (user ids): kept locally, never committed
+scripts/backfill-*.json

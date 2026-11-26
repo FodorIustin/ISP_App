@@ -3,10 +3,15 @@
 // cityId is not touched (missing = "other / prefer not to say").
 //
 //   cd scripts && node backfill-country-codes.js           # dry run: only reports
-//   cd scripts && node backfill-country-codes.js --write   # really writes
+//   cd scripts && node backfill-country-codes.js --write   # really writes, and saves
+//                                                          # what it changed to a file
+//   cd scripts && node backfill-country-codes.js --undo backfill-<time>.json
+//                                                          # puts those users back
 //
-// Needs scripts/serviceAccountKey.json (gitignored), like seed.js. Writes to the
-// PRODUCTION Firestore with --write: run it only when agreed.
+// Credentials: scripts/serviceAccountKey.json if it exists (gitignored, like seed.js);
+// otherwise the signed-in Google account (Cloud Shell, or after
+// `gcloud auth application-default login`). Writes to the PRODUCTION Firestore with
+// --write or --undo: run it only when agreed (docs/deploy-world-map.md).
 //
 // Names are matched against the map's own English names (assets/map/world.json),
 // the same table the app uses for the 17 registration countries.
@@ -15,6 +20,42 @@ const path = require('path');
 const admin = require('firebase-admin');
 
 const WRITE = process.argv.includes('--write');
+const UNDO = process.argv.includes('--undo') ? process.argv[process.argv.indexOf('--undo') + 1] : null;
+const PROJECT = 'ispapp-9f09d';
+
+function initAdmin() {
+  // testing against the local emulators only (never mixed with real credentials)
+  const emulator = process.env.FIRESTORE_EMULATOR_HOST;
+  if (emulator) {
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(emulator)) throw new Error(`refusing: ${emulator}`);
+    admin.initializeApp({ projectId: 'demo-ispapp' });
+    console.log(`(local emulator ${emulator}, project demo-ispapp)`);
+    return admin.firestore();
+  }
+  const key = path.join(__dirname, 'serviceAccountKey.json');
+  if (fs.existsSync(key)) {
+    admin.initializeApp({ credential: admin.credential.cert(require(key)) });
+  } else {
+    admin.initializeApp({ credential: admin.credential.applicationDefault(), projectId: PROJECT });
+  }
+  return admin.firestore();
+}
+
+/** Puts back what a --write changed: countryCode as it was (removed if there was none). */
+async function undo(file) {
+  const db = initAdmin();
+  const changes = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (let i = 0; i < changes.length; i += 400) {
+    const batch = db.batch();
+    for (const c of changes.slice(i, i + 400)) {
+      batch.update(db.collection('users').doc(c.uid), {
+        countryCode: c.from === null ? admin.firestore.FieldValue.delete() : c.from,
+      });
+    }
+    await batch.commit();
+  }
+  console.log(`Undone: ${changes.length} users put back as before (${file}).`);
+}
 
 function nameToCode() {
   const world = JSON.parse(
@@ -26,9 +67,8 @@ function nameToCode() {
 }
 
 async function main() {
-  const serviceAccount = require('./serviceAccountKey.json');
-  admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-  const db = admin.firestore();
+  if (UNDO) return undo(UNDO);
+  const db = initAdmin();
   const codes = nameToCode();
 
   const snap = await db.collection('users').get();
@@ -60,12 +100,16 @@ async function main() {
     console.log('\nDry run: nothing written. Run again with --write to apply.');
     return;
   }
+  // what is about to change, first, so it can always be undone
+  const log = `backfill-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  fs.writeFileSync(path.join(__dirname, log),
+    JSON.stringify(updates.map((u) => ({ uid: u.ref.id, from: u.from, to: u.to })), null, 1));
   for (let i = 0; i < updates.length; i += 400) {
     const batch = db.batch();
     for (const u of updates.slice(i, i + 400)) batch.update(u.ref, { countryCode: u.to });
     await batch.commit();
   }
-  console.log(`\nWritten: ${updates.length} users updated.`);
+  console.log(`\nWritten: ${updates.length} users updated. To undo: node backfill-country-codes.js --undo ${log}`);
 }
 
 main().catch((e) => {
