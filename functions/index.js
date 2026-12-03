@@ -190,7 +190,13 @@ const { FieldValue } = require('firebase-admin/firestore');
 const mapLogic = require('./map/logic');
 const mapStore = require('./map/store');
 
-const MAP = { region: 'us-central1', serviceAccount: TRANSLATION.serviceAccount };
+const MAP = {
+  region: 'us-central1',
+  // the full address: firebase-tools completes "isp-functions@" for the function itself,
+  // but passes it unchanged to the Cloud Scheduler job, which refuses it (400 "invalid
+  // argument"); test/deploy_config.test.js checks this
+  serviceAccount: 'isp-functions@ispapp-9f09d.iam.gserviceaccount.com',
+};
 
 // config/mapPrivacy, never cached: each function runs in its own instances, so one that
 // kept an old list in memory could publish a country that was just marked sensitive.
