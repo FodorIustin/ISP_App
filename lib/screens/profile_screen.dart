@@ -11,6 +11,7 @@ import '../services/country_codes.dart';
 import '../widgets/city_picker.dart';
 import '../services/auth_service.dart';
 import '../services/lesson_service.dart';
+import '../services/map_refresh_service.dart';
 import '../services/user_service.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -567,12 +568,24 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
+    final code = _countryCode;
     await UserService().updateProfile(
       name: _nameController.text.trim(),
       country: _country ?? widget.user.country,
-      countryCode: _countryCode,
+      countryCode: code,
       cityId: _cityId,
     );
+    final oldCode = widget.user.countryCode ?? countryCodeForName(widget.user.country);
+    if (mapPlaceChanged(
+      oldCountryCode: oldCode,
+      oldCityId: widget.user.cityId,
+      newCountryCode: code,
+      newCityId: _cityId,
+    )) {
+      // the pin moves within seconds; not awaited (best effort, never fails the save)
+      unawaited(MapRefreshService()
+          .refresh(previousCountryCode: oldCode != code ? oldCode : null));
+    }
     if (mounted) Navigator.pop(context);
   }
 

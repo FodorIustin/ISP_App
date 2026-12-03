@@ -223,3 +223,40 @@ test('Realtime Database rules: only your own /status/{uid}', async () => {
   assert.equal(await rtdbReq('PUT', 'status/u9/connections/c2', 'u9', 'yes'), 401, 'connections are true');
   assert.equal(await rtdbReq('GET', 'status', 'u9'), 401, 'cannot list everyone');
 });
+
+// instant pins: the deployed callable, through the Functions emulator
+const callRefresh = (uid, data = {}) => fetch(
+  `http://127.0.0.1:5001/${PROJECT}/us-central1/refreshMapCountry`,
+  { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(uid ? { Authorization: `Bearer ${token(uid)}` } : {}) },
+    body: JSON.stringify({ data }) },
+).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+test('instant pins: a teacher moves city, the pin moves within the call', async () => {
+  await db.doc('users/u6').update({ cityId: CITY.cluj });
+  const r = await callRefresh('u6');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.result, { countries: ['RO'] });
+  assert.deepEqual((await data('mapStats/RO')).cities, { [CITY.buc]: 3, [CITY.cluj]: 3 });
+
+  // again within the minute: refused, nothing recounted
+  const again = await callRefresh('u6');
+  assert.equal(again.status, 429);
+  assert.equal(again.body.error.status, 'RESOURCE_EXHAUSTED');
+
+  // moving country: the country left is recounted too (server memory, not the app)
+  await db.doc('users/k4').update({ country: 'Romania', countryCode: 'RO', cityId: CITY.buc });
+  const moved = await callRefresh('k4', { previousCountryCode: 'KH' });
+  assert.deepEqual(moved.body.result, { countries: ['RO', 'KH'] });
+  assert.equal((await data('mapStats/RO')).teachers, 8);
+  assert.equal((await data('mapStats/KH')).teachers, 3);
+
+  // not signed in: refused; the app can't read the throttle records
+  assert.equal((await callRefresh(null)).status, 401);
+  assert.equal(await fsGet('mapRefresh/u6', 'u6'), 403);
+
+  // put things back for anything after this
+  await db.doc('users/u6').update({ cityId: null });
+  await db.doc('users/k4').update({ country: 'Cambodia', countryCode: 'KH', cityId: CITY.pp });
+  await mapStore.reconcileAll(db, deps);
+});

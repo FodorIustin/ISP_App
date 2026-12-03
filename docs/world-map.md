@@ -170,6 +170,7 @@ while panning.
 | `presence/{uid}` | server only | `online`, `lastChanged`, `countryCode` (counted when the user came online) |
 | `mapStatsPrivate/{code}` | server only | `teachers`, `online`, `cities: {cityId: n}` (raw), `publicSig` |
 | `mapStats/{code}` | signed-in users | what the privacy rules allow (below), `updatedAt` |
+| `mapRefresh/{uid}` | server only | instant pins: `at` (last call, ms), `countryCode`, `cityId` (where the user was last counted) |
 | `config/mapPrivacy` | server only | `sensitiveCountries: []`, `minCityCount: 1` (these are also the defaults if it is missing) |
 
 Rules: `firestore.rules` (the `config/*` wildcard excludes `mapPrivacy`; Firestore has no
@@ -210,12 +211,21 @@ filters anything; it only shows `mapStats`.
    with `presence/{uid}`, stale events are ignored (they can arrive out of order); a change
    moves the country's `online` counter by one and rewrites its public document if what is
    shown changed.
-3. `recountMapTeachers` (every hour): teachers and cities per country from `users`; writes
-   only countries whose numbers changed. There is no trigger on `users/{uid}` (the old
-   60-second polling writes it constantly).
-4. `reconcileMapStats` (03:15 UTC): everything recomputed from `users` and `presence`
+3. `refreshMapCountry` (callable, "instant pins"): after registration, or a profile save
+   that changed the country or city, the app calls it (`MapRefreshService`, not awaited,
+   errors ignored). It recounts only the user's country, and the country they left, from
+   the users in those countries, with the same rules and privacy as the hourly recount, so
+   the pin shows within seconds. The server works out both countries itself
+   (`mapRefresh/{uid}` remembers where it last counted the user; the app's
+   `previousCountryCode` is used only on a user's first call). At most once a minute per
+   user (`resource-exhausted`); nothing moved since the last call = no recount.
+   Logic: `functions/map/refresh.js`, `store.recountCountry`.
+4. `recountMapTeachers` (every hour, the safety net for the above): teachers and cities per
+   country from `users`; writes only countries whose numbers changed. There is no trigger
+   on `users/{uid}` (the old 60-second polling writes it constantly).
+5. `reconcileMapStats` (03:15 UTC): everything recomputed from `users` and `presence`
    (fixes drift); removes public documents of countries with nobody.
-5. `onMapPrivacyWritten`: a change of `config/mapPrivacy` republishes every country.
+6. `onMapPrivacyWritten`: a change of `config/mapPrivacy` republishes every country.
 
 The app streams `mapStats` (`FirestoreMapStatsRepository`); after an error it retries after
 30 s, 1 min, then every 2 min. The old Live tab and its 60-second Firestore polling

@@ -69,6 +69,10 @@ service cloud.firestore {
     match /presence/{uid} {
       allow read, write: if false;
     }
+    // Instant-pin refreshes: when each user last asked and where they were counted.
+    match /mapRefresh/{uid} {
+      allow read, write: if false;
+    }
 
     // One record per (document, language), written only by the server
     // (functions/translation, the translation job). Signed-in users follow its status.

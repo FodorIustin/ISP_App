@@ -245,3 +245,29 @@ exports.onMapPrivacyWritten = onDocumentWritten(
     console.log('onMapPrivacyWritten', await mapStore.republishAll(admin.firestore(), mapDeps()));
   },
 );
+
+// Instant pins: the app calls this after a teacher saves their profile (or registers);
+// only their country (and the one they left) is recounted, within seconds. At most
+// once a minute per user (map/refresh.js). The hourly recount stays the safety net.
+const { refreshMapCountry } = require('./map/refresh');
+
+exports.refreshMapCountry = onCall(
+  { region: MAP.region, serviceAccount: MAP.serviceAccount, maxInstances: 5 },
+  async (request) => {
+    const db = admin.firestore();
+    const deps = mapDeps();
+    try {
+      const out = await refreshMapCountry(db, request.auth ? request.auth.uid : null, request.data, {
+        ...deps,
+        now: () => Date.now(),
+        recountCountry: (code) => mapStore.recountCountry(db, code, deps),
+      });
+      console.log('refreshMapCountry', out);
+      return out;
+    } catch (e) {
+      if (e instanceof RequestError) throw new HttpsError(e.code, e.message);
+      console.error(e);
+      throw new HttpsError('internal', 'map refresh failed');
+    }
+  },
+);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/country_codes.dart';
+import '../services/map_refresh_service.dart';
 import '../widgets/city_picker.dart';
 
 class RegisterProfileScreen extends StatefulWidget {
@@ -74,6 +76,8 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
         language: language,
         photoPath: _photoPath,
       );
+      // the new teacher's pin appears within seconds (best effort, not awaited)
+      unawaited(MapRefreshService().refresh());
       if (mounted) context.go('/home');
     } catch (e) {
       if (!mounted) return;

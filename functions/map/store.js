@@ -111,18 +111,65 @@ async function recountTeachers(db, deps) {
     const want = counts.get(code) || { teachers: 0, cities: {} };
     const have = existing.get(code);
     if (have && (have.teachers || 0) === want.teachers && sameCities(have.cities, want.cities)) continue;
-    await db.runTransaction(async (tx) => {
-      const ref = db.collection(PRIVATE).doc(code);
-      const snap = await tx.get(ref);
-      const privacy = await deps.privacy(tx);
-      const priv = snap.exists ? snap.data() : { online: 0 };
-      priv.teachers = want.teachers;
-      priv.cities = want.cities;
-      writeCountry(tx, db, code, priv, privacy, deps);
-    });
+    await saveTeacherCounts(db, code, want, deps);
     changed += 1;
   }
   return { users: users.length, countries: counts.size, changed };
+}
+
+/**
+ * Sets one country's teachers and cities (the online counter is kept) and its
+ * public document, in a transaction with the privacy list as it is now.
+ */
+function saveTeacherCounts(db, code, want, deps) {
+  return db.runTransaction(async (tx) => {
+    const ref = db.collection(PRIVATE).doc(code);
+    const snap = await tx.get(ref);
+    const privacy = await deps.privacy(tx);
+    const priv = snap.exists ? snap.data() : { online: 0 };
+    priv.teachers = want.teachers;
+    priv.cities = want.cities;
+    writeCountry(tx, db, code, priv, privacy, deps);
+  });
+}
+
+/** The spellings of a country's English names that users may have stored. */
+function namesOf(code, places) {
+  const title = (n) => n.replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+  const out = new Set();
+  for (const [name, c] of Object.entries(places.names)) {
+    if (c === code) {
+      out.add(name);
+      out.add(title(name));
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Recounts ONE country from the users in it (for instant pins after a profile
+ * save): the users with that countryCode, plus users not backfilled yet whose
+ * English `country` name is one of the country's names (exact spelling as stored;
+ * an odd spelling is caught by the hourly recount). Every user found is checked
+ * with the same rules as the hourly recount (logic.placeOf).
+ * Reads: one per user in that country.
+ */
+async function recountCountry(db, code, deps) {
+  const users = db.collection('users');
+  const fields = ['country', 'countryCode', 'cityId'];
+  const found = new Map();
+  for (const d of (await users.where('countryCode', '==', code).select(...fields).get()).docs) {
+    found.set(d.id, d.data());
+  }
+  const names = namesOf(code, deps.places);
+  for (let i = 0; i < names.length; i += 30) { // Firestore: at most 30 values in "in"
+    const q = users.where('country', 'in', names.slice(i, i + 30)).select(...fields);
+    for (const d of (await q.get()).docs) found.set(d.id, d.data());
+  }
+  const mine = [...found.values()].filter((u) => placeOf(u, deps.places).countryCode === code);
+  const want = countTeachers(mine, deps.places).get(code) || { teachers: 0, cities: {} };
+  await saveTeacherCounts(db, code, want, deps);
+  return { country: code, teachers: want.teachers };
 }
 
 /**
@@ -175,5 +222,6 @@ async function republishAll(db, deps) {
 
 module.exports = {
   PRESENCE, PRIVATE, PUBLIC,
-  applyPresenceEvent, recountTeachers, reconcileAll, republishAll, writeCountry,
+  applyPresenceEvent, recountTeachers, recountCountry, reconcileAll, republishAll, writeCountry,
+  namesOf,
 };
