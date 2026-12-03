@@ -221,6 +221,7 @@ test('Realtime Database rules: only your own /status/{uid}', async () => {
   assert.equal(await rtdbReq('PUT', 'status/u9/name', 'u9', 'x'), 401, 'no other fields');
   assert.equal(await rtdbReq('PUT', 'status/u9/lastChanged', 'u9', Date.now() + 3600e3), 401, 'no future times');
   assert.equal(await rtdbReq('PUT', 'status/u9/connections/c2', 'u9', 'yes'), 401, 'connections are true');
+  assert.equal(await rtdbReq('PUT', 'status/u9/connections/c3', 'u9', false), 401, 'not even false');
   assert.equal(await rtdbReq('GET', 'status', 'u9'), 401, 'cannot list everyone');
 });
 
