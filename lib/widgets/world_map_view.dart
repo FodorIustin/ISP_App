@@ -83,12 +83,10 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
   /// Where the camera was before the first country was selected, to go back to.
   Matrix4? _beforeSelection;
 
-  /// Until the user moves the map or selects something, the first view keeps
-  /// fitting every country with teachers: it is fitted again when the screen
-  /// size or the data changes (e.g. Firestore sends cached data, then fresh).
+  /// Until the user moves the map or selects something, the first view (the whole
+  /// world) is fitted again when the screen size changes.
   bool _userMoved = false;
   Size? _fittedViewport;
-  bool _statsChanged = false;
 
   double _strokeScale = 1;
   bool _useDetail = false;
@@ -143,20 +141,9 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
 
   double get _minScale => MapCamera.minScale(_viewport, _g.size);
 
-  Matrix4 _initialView() {
-    Rect? box;
-    for (final s in widget.stats.values) {
-      final c = _g.countries[s.code];
-      if (c == null) continue;
-      box = box == null ? c.focus : box.expandToInclude(c.focus);
-    }
-    return MapCamera.fit(
-      box ?? MapCamera.europe,
-      _viewport,
-      padding: const EdgeInsets.all(_padding),
-      minScale: _minScale,
-    );
-  }
+  /// The first view: always the whole world fitted to the screen, whatever the data
+  /// (the bubbles show where the teachers are; zooming in brings the pins).
+  Matrix4 _initialView() => MapCamera.world(_viewport, _g.size);
 
   void _onCamera() {
     final camera = _camera!;
@@ -381,7 +368,6 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
 
   void _deriveFromStats(BuildContext context) {
     if (!identical(_statsSeen, widget.stats)) {
-      _statsChanged = _statsSeen != null;
       _statsSeen = widget.stats;
       _active = {for (final s in widget.stats.values) s.code};
       _dropOverlay();
@@ -415,25 +401,22 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
     return LayoutBuilder(builder: (context, constraints) {
       _viewport = constraints.biggest;
       if (_camera == null) {
-        // first layout: start on the countries that have teachers
+        // first layout: start on the whole world
         final initial = _initialView();
         _updateDetail(MapCamera.scaleOf(initial), rebuild: false);
         _camera = TransformationController(initial)..addListener(_onCamera);
         _fittedViewport = _viewport;
-        _statsChanged = false;
-      } else if (!_userMoved && (_viewport != _fittedViewport || _statsChanged)) {
+      } else if (!_userMoved && _viewport != _fittedViewport) {
         _fittedViewport = _viewport;
-        _statsChanged = false;
         // not during build: changing the camera notifies listeners
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !_userMoved) _camera!.value = _initialView();
         });
       }
       final camera = _camera!;
-      _overlay!
-        ..worldScale = _minScale // thresholds for city pins
-        // names: only the big ones (openingNames) up to the zoom the map opens with
-        ..openingScale = MapCamera.scaleOf(_initialView());
+      // thresholds for city pins and names (only the big ones, openingNames, at the
+      // world view the map opens with)
+      _overlay!.worldScale = _minScale;
       // decide the names once the camera and the overlay are ready, and again whenever
       // what they depend on changes (not on every frame)
       final labelsFor = (widget.selection.country, _overlay, _viewport, widget.bottomInset);

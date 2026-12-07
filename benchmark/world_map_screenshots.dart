@@ -100,7 +100,8 @@ class _ShotsState extends State<_Shots> {
 
     final camera = _camera();
     final viewport = _viewport();
-    camera.value = MapCamera.fit(MapCamera.europe, viewport, minScale: 0);
+    final europe = Rect.fromPoints(MapProjection.project(-12, 62), MapProjection.project(42, 34));
+    camera.value = MapCamera.fit(europe, viewport, minScale: 0);
     await _wait(1500);
     await _shot('europe');
 

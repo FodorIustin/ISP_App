@@ -236,49 +236,46 @@ void main() {
     Matrix4 at(String code, double times) =>
         MapCamera.centreOn(g.countries[code]!.label, minScale * times, screen);
 
-    /// The view the map opens with: it fits the countries with teachers (as WorldMapView).
-    Matrix4 opening(Map<String, CountryStats> stats) {
-      Rect? box;
-      for (final code in stats.keys) {
-        final f = g.countries[code]!.focus;
-        box = box == null ? f : box.expandToInclude(f);
-      }
-      return MapCamera.fit(box!, screen.size, padding: const EdgeInsets.all(24), minScale: minScale);
-    }
+    test('the map opens on the whole world, whatever the data', () {
+      final opening = MapCamera.world(screen.size, g.size);
+      expect(MapCamera.scaleOf(opening), closeTo(minScale, 1e-9));
+      expect(opening.storage, world.storage);
+      // the whole map is on screen, centred
+      final r = Rect.fromPoints(
+          MapCamera.toScreen(opening, Offset.zero), MapCamera.toScreen(opening, g.size.bottomRight(Offset.zero)));
+      expect(r.left, greaterThanOrEqualTo(-1e-6));
+      expect(r.top, greaterThanOrEqualTo(-1e-6));
+      expect(r.right, lessThanOrEqualTo(screen.width + 1e-6));
+      expect(r.bottom, lessThanOrEqualTo(screen.height + 1e-6));
+      expect(r.center.dx, closeTo(screen.center.dx, 1e-6));
+      expect(r.center.dy, closeTo(screen.center.dy, 1e-6));
+    });
 
-    MapOverlay opened(Map<String, CountryStats> stats) =>
-        overlayOf(stats)..openingScale = MapCamera.scaleOf(opening(stats));
-
-    test('the opening view, and any zoom-out from it: only the opening names', () {
-      final sample = SampleMapStatsRepository.sample;
-      final o = opened(sample);
-      final start = opening(sample);
+    test('the opening (world) view, and any zoom-out from it: only the opening names', () {
+      final o = overlayOf(SampleMapStatsRepository.sample);
       Set<String> codes(MapOverlayLayout l) => {for (final x in l.labels) x.code};
       const giantCodes = MapOverlay.openingNames;
       expect(giantCodes, containsAll(['RU', 'IN', 'KZ', 'DZ', 'SD', 'ZA', 'SA', 'IR', 'AR', 'MX', 'ID']));
       expect(giantCodes.intersection({'CD', 'ML'}), isEmpty, reason: 'never DR Congo or Mali');
-      final atStart = codes(layout(o, start));
+      final atStart = codes(layout(o, world));
+      expect(atStart, containsAll(['RU', 'CA']));
       expect(giantCodes, containsAll(atStart), reason: 'at the opening view: $atStart');
-      for (final out in [0.8, 0.5, 0.3]) {
-        final t = start.getTranslation();
-        final m = Matrix4.diagonal3Values(MapCamera.scaleOf(start) * out, MapCamera.scaleOf(start) * out, 1)
+      for (final out in [0.8, 0.5]) {
+        final t = world.getTranslation();
+        final m = Matrix4.diagonal3Values(minScale * out, minScale * out, 1)
           ..setTranslationRaw(t.x * out, t.y * out, 0);
         expect(giantCodes, containsAll(codes(layout(o, m))), reason: 'zoomed out ×$out');
       }
-      // the world view (a zoom-out too): the giants on screen
-      final w = codes(layout(o, world));
-      expect(w, containsAll(['RU', 'CA']));
-      expect(giantCodes, containsAll(w));
       // DR Congo and Mali come once zoomed in, like any other country
-      expect(o.labelEligible('CD', MapCamera.scaleOf(start), null, screen.width), isFalse);
+      expect(o.labelEligible('CD', minScale, null, screen.width), isFalse);
       expect(o.labelEligible('CD', 2.4, null, screen.width), isTrue);
     });
 
     test('beyond the opening zoom: a name once its main landmass is 18% of the screen width', () {
-      final o = opened(SampleMapStatsRepository.sample);
+      final o = overlayOf(SampleMapStatsRepository.sample);
       final width = g.countries['DE']!.focus.width;
       double scaleFor(double share) => share * screen.width / width;
-      // (the opening zoom here is below these)
+      // (the opening, world zoom is below these)
       expect(o.labelEligible('DE', scaleFor(0.17), null, screen.width), isFalse);
       expect(o.labelEligible('DE', scaleFor(0.19), null, screen.width), isTrue);
       // ISP teachers don't change it; the selected country always
@@ -304,7 +301,7 @@ void main() {
     });
 
     test('a country name is always at least 3 pt larger than city names at the same zoom', () {
-      final o = opened(SampleMapStatsRepository.sample);
+      final o = overlayOf(SampleMapStatsRepository.sample);
       var checked = 0;
       for (final code in ['RO', 'BG', 'UA', 'PL', 'AL']) {
         for (var z = minScale; z < 40; z *= 1.3) {
@@ -325,7 +322,7 @@ void main() {
     });
 
     test('a pill flips to the other side of its pin, or hides, rather than cover a name', () {
-      final o = opened(SampleMapStatsRepository.sample);
+      final o = overlayOf(SampleMapStatsRepository.sample);
       for (var z = 1.0; z < 30; z *= 1.4) {
         final l = layout(o, MapCamera.centreOn(g.countries['RO']!.label, z, screen),
             selected: 'RO');
@@ -343,7 +340,7 @@ void main() {
     });
 
     test('short names; Montserrat', () {
-      final l = layout(opened(SampleMapStatsRepository.sample), world);
+      final l = layout(overlayOf(SampleMapStatsRepository.sample), world);
       final russia = (l.labels.firstWhere((x) => x.text == 'RUSSIA').painter.text! as TextSpan).style!;
       expect([russia.fontFamily, russia.fontWeight], ['Montserrat', FontWeight.w700]);
       expect(names(l), isNot(contains("PEOPLE'S REPUBLIC OF CHINA")));

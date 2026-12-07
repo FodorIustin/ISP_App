@@ -115,11 +115,9 @@ void main() {
       ),
     ));
     await tester.pump();
-    // with no numbers the map opens on Europe, where no giant is: names come with zooming
-    // in (or out, to the opening names)
+    // the map opens on the whole world even with no numbers
     final camera = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!;
-    camera.value = MapCamera.fit(Offset.zero & g.size, const Size(800, 600),
-        minScale: MapCamera.minScale(const Size(800, 600), g.size));
+    expect(camera.value.storage, MapCamera.world(const Size(800, 600), g.size).storage);
     await tester.pump(const Duration(milliseconds: 300)); // the map comes to rest
     await tester.pump(const Duration(milliseconds: 200));
     final overlay = tester
@@ -128,10 +126,49 @@ void main() {
         .whereType<WorldMapOverlayPainter>()
         .single;
     final names = [for (final l in overlay.lastLayout!.labels) l.text];
-    // with no numbers the map opens on Europe (its fallback view)
+    // the giant names at the world view
     expect(names, contains('RUSSIA'));
     expect(overlay.lastLayout!.bubbles, isEmpty);
     expect(overlay.lastLayout!.cityPins, isEmpty);
+  });
+
+  testWidgets('teachers in one country only (Romania): the map still opens on the whole world',
+      (tester) async {
+    Future<Matrix4> openWith(Map<String, CountryStats> stats) async {
+      await tester.pumpWidget(MaterialApp(
+        home: WorldMapView(
+          geometry: g,
+          stats: stats,
+          selection: const MapSelection(),
+          bottomInset: 0,
+          onTapCountry: (_) {},
+          onTapCity: (_, _) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      return tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value;
+    }
+
+    final world = MapCamera.world(const Size(800, 600), g.size);
+    final m = await openWith({'RO': const CountryStats(code: 'RO', teachers: 2, online: 1, cities: {})});
+    expect(m.storage, world.storage);
+    final overlay = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((c) => c.painter)
+        .whereType<WorldMapOverlayPainter>()
+        .single;
+    expect(overlay.lastLayout!.bubbles, hasLength(1), reason: "Romania's bubble");
+    expect(overlay.lastLayout!.cityPins, isEmpty, reason: 'pins come with zooming in');
+    final names = [for (final l in overlay.lastLayout!.labels) l.text];
+    expect(names, contains('RUSSIA'));
+    expect(names, isNot(contains('ROMANIA')));
+    // new numbers (more countries) do not move it
+    final more = await openWith({
+      'RO': const CountryStats(code: 'RO', teachers: 2, online: 1, cities: {}),
+      'MN': const CountryStats(code: 'MN', teachers: 5, online: 0, cities: {}),
+    });
+    expect(more.storage, world.storage);
   });
 
   test('disputed areas: ordinary land, a shade no neighbouring country has; no grey', () {

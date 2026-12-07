@@ -3,8 +3,6 @@ import 'dart:ui';
 
 import 'package:flutter/rendering.dart' show EdgeInsets, Matrix4;
 
-import 'map_projection.dart';
-
 /// The maths behind panning, zooming and "flying" the world map.
 ///
 /// A camera position is a [Matrix4] that turns map units into screen pixels:
@@ -20,16 +18,14 @@ class MapCamera {
   /// Above this zoom (pixels per map unit) the precise outlines are drawn.
   static const double detailScale = 1.2;
 
-  /// Fallback first view (when no country has teachers yet): Europe.
-  static Rect get europe {
-    final topLeft = MapProjection.project(-12, 62);
-    final bottomRight = MapProjection.project(42, 34);
-    return Rect.fromPoints(topLeft, bottomRight);
-  }
-
   /// Furthest zoom out: the whole world fits on screen.
   static double minScale(Size viewport, Size map) =>
       math.min(viewport.width / map.width, viewport.height / map.height);
+
+  /// The view the map opens with: the whole world, fitted to and centred in the
+  /// [viewport] (at [minScale]).
+  static Matrix4 world(Size viewport, Size map) =>
+      fit(Offset.zero & map, viewport, minScale: minScale(viewport, map));
 
   /// Pixels per map unit. The camera never rotates and scales x and y equally,
   /// so this is the x scale. (Not getMaxScaleOnAxis(): that includes the z axis,

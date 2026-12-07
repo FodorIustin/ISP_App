@@ -290,13 +290,11 @@ class MapOverlay {
   /// The names now chosen (tests).
   List<LabelChoice> get labels => _labels;
 
-  /// The zoom the map opened with (it fits the countries with teachers). Up to it, and at
-  /// any zoom-out from it, only [openingNames] are named. Defaults to [worldScale].
-  double? openingScale;
+  /// The map opens on the whole world ([worldScale]). Up to that zoom only
+  /// [openingNames] are named.
+  double get _opening => worldScale;
 
-  double get _opening => openingScale ?? worldScale;
-
-  /// Beyond the opening zoom, a name shows once its main landmass is this share of the
+  /// Beyond the opening (world) zoom, a name shows once its main landmass is this share of the
   /// screen's width.
   static const double namesFromWidth = 0.18;
 

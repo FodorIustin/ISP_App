@@ -313,7 +313,7 @@ Matcher _contains(Rect inner) => predicate<Rect>(
         inner.bottom <= outer.bottom + 0.5,
     'contains $inner');
 
-/// Codes in the sample repository (the first view fits them all).
+/// Codes in the sample repository.
 class SampleStats {
   static const codes = ['RO', 'BG', 'AL', 'UA', 'PL', 'HU', 'GR', 'KH', 'NP', 'MN'];
 }

@@ -69,16 +69,16 @@ test checks it).
    lower 48. The name stays glued to that point while panning and zooming; it is never
    moved to fit the screen.
 2. **Which names show**:
-   - at the view the map opens with (it fits the countries with teachers), and at any
-     zoom-out from it, only these, when on screen (`MapOverlay.openingNames`): Russia,
+   - at the view the map opens with (the whole world, see E), and at any zoom-out from
+     it, only these, when on screen (`MapOverlay.openingNames`): Russia,
      Canada, USA, Greenland, Brazil, Australia, China, India, Kazakhstan, Algeria, Sudan,
      South Africa, Saudi Arabia, Iran, Argentina, Mexico, Indonesia. Never DR Congo or Mali
      there;
-   - after zooming in from the opening view, any country whose main landmass is at least
+   - after zooming in from the world view, any country whose main landmass is at least
      ~18% of the screen width;
    - the selected country always.
 3. **No flicker**: which names show, and their size, is decided only when the zoom crosses a
-   step (every quarter octave from the opening zoom, and where city pins appear) or when the
+   step (every quarter octave from the world zoom, and where city pins appear) or when the
    map comes to rest; never per frame while panning. Fade in/out ~150 ms. Of two names
    that would overlap, the lower-priority one hides (priority: selected, the opening names,
    then by width on screen). A name that would be cut off at the screen edge hides; it is
@@ -132,6 +132,11 @@ Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are ordinary land:
 
 ### E. Screen and sheet
 
+- **Opening view**: always the whole world, the full map fitted to and centred on the
+  screen (`MapCamera.world`), whatever the numbers (also with teachers in only one country,
+  or none). The giant-country names (B.2) and the bubbles (C.1) show there; pins come with
+  zooming in (C.2). Until the user moves the map or selects something, it is fitted again
+  when the screen size changes; closing a selection flies back to where the user was.
 - Summary chip at the top: "ISP teachers in N countries · M online now" (restricted
   countries count as countries but add nothing to "online").
 - Notes when the numbers are not live: "You're offline…" (no connection at all), "Map
