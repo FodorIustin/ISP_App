@@ -31,7 +31,7 @@ class WorldMapPalette {
   Color get active => const Color(0xFF22446F);
 
   /// Country borders between countries without teachers, ~0.6 px at any zoom.
-  Color get border => const Color(0xFFC7C1B6);
+  Color get border => const Color(0xFFA69E90);
   double get borderWidth => 0.6;
 
   /// A country with teachers: a thin white border (70%) and a soft glow of its own colour

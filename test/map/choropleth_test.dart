@@ -34,7 +34,7 @@ void main() {
     expect(sea.colors, [p.oceanCentre, p.oceanEdge]);
     expect(sea.center, Alignment.center);
     expect(p.land, const Color(0xFFDEDAD2));
-    expect(p.border, const Color(0xFFC7C1B6));
+    expect(p.border, const Color(0xFFA69E90));
     expect(p.borderWidth, 0.6);
     expectColour(p.landShadow, const Color(0xFF2E4A68), 0.3);
     expect(p.landShadowOffset, const Offset(0, 1));
@@ -85,6 +85,8 @@ void main() {
     expect(_contrast(p.bubbleText, p.bubble), greaterThan(7));
     expect(_contrast(p.labelDark, p.land), greaterThan(4.5), reason: 'name on the land');
     expect(_contrast(p.labelLight, p.active), greaterThan(4.5), reason: 'name on #22446F');
+    // borders between countries without teachers are clearly visible on the land
+    expect(_contrast(p.border, p.land), greaterThan(1.8));
     // countries with teachers clearly stand out from the land
     expect(_contrast(p.active, p.land), greaterThan(7));
   });

@@ -31,7 +31,7 @@ test checks it). One flat look: no styles, no raster tiles, no region borders.
   rivers `#ADC9E6` (between the two; rivers at 80%, 0.7 pt, from 0.4 px per map unit).
 - **Land without teachers**: one colour for every country and disputed area, `#DEDAD2`;
   no neighbour shades.
-- **Country borders**: `#C7C1B6`, 0.6 pt at any zoom.
+- **Country borders**: `#A69E90` (1.9:1 on the land, so neighbours stay apart), 0.6 pt at any zoom.
 - **Land lifted off the sea**: a soft shadow under all land, 1 pt down, blur 1.6 pt,
   `#2E4A68` at 30%.
 - **Every** country **with** teachers: `#22446F`, whatever the number (the number is on its
