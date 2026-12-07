@@ -12,7 +12,6 @@ MapGeometry loadTestGeometry() => _cached ??= decodeMapGeometry(
       File('assets/map/detail.json').readAsStringSync(),
       File('assets/map/cities.json').readAsStringSync(),
       File('assets/map/water.json').readAsStringSync(),
-      File('assets/map/region_lines.json').readAsStringSync(),
     );
 
 /// As with the phone's "reduce motion" on: the online rings would pulse for ever, and

@@ -1,26 +1,22 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_app/models/country_facts.dart';
-import 'package:my_app/models/map_style.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/map_camera.dart';
 import 'package:my_app/services/map_projection.dart';
 import 'package:my_app/services/map_stats_repository.dart';
+import 'package:my_app/models/map_stats.dart';
+import 'package:my_app/widgets/country_search_field.dart';
 import 'package:my_app/widgets/country_stats_sheet.dart';
 import 'package:my_app/widgets/world_map_overlay.dart';
 import 'package:my_app/widgets/world_map_painter.dart';
-import 'package:my_app/widgets/world_map_view.dart';
 
 import 'map_test_helpers.dart';
 
 void main() {
   final g = loadTestGeometry();
-  final facts = CountryFacts.decode(File('assets/map/facts.json').readAsStringSync());
 
   Future<void> pumpMap(WidgetTester tester, {bool motion = false}) async {
     if (!motion) noMotion(tester);
@@ -30,8 +26,6 @@ void main() {
       overrides: [
         mapGeometryProvider.overrideWith((ref) async => g),
         mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
-        // read from disk at once (the bundle would answer at an unknown time)
-        mapFactsProvider.overrideWith((ref) async => facts),
       ],
       child: const MaterialApp(home: WorldMapScreen()),
     ));
@@ -136,32 +130,6 @@ void main() {
     await lookAt(tester, 'UA');
     await tapMap(tester, MapCamera.toScreen(camera(tester), crimea) + body.topLeft);
     expect(container.read(mapSelectionProvider).country, 'RO');
-  });
-
-  testWidgets('region borders: every country, every zoom; stronger zoomed in', (tester) async {
-    await pumpMap(tester);
-    WorldMapPainter land() => tester
-        .widgetList<CustomPaint>(find.byType(CustomPaint))
-        .map((c) => c.painter)
-        .whereType<WorldMapPainter>()
-        .single;
-    final size = tester.getSize(find.byType(WorldMapView));
-    final world = MapCamera.minScale(size, g.size);
-    Future<void> look(double times) async {
-      tester
-          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
-          .transformationController!
-          .value = MapCamera.centreOn(g.countries['RO']!.label, world * times, Offset.zero & size);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-    }
-
-    await look(1);
-    final atWorld = land().regionStrength;
-    expect(atWorld, lessThan(0.2));
-    await look(16);
-    expect(land().regionStrength, 1);
-    expect(land().useDetail, isTrue, reason: 'the detailed lines zoomed in');
   });
 
   testWidgets('summary at the top; the borders remark is behind the info button', (tester) async {
@@ -307,19 +275,6 @@ void main() {
     expect(camera(tester).storage, MapCamera.world(body, g.size).storage);
   });
 
-  testWidgets('the sheet says something about the country itself (Natural Earth)',
-      (tester) async {
-    await pumpMap(tester);
-    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
-    container.read(mapSelectionProvider.notifier).selectCountry('RO');
-    await tester.pumpAndSettle();
-    expect(
-        find.textContaining('Its capital is Bucharest, and about 19.4 million people live there',
-            findRichText: true),
-        findsOneWidget);
-    expect(find.textContaining('Did you know?', findRichText: true), findsOneWidget);
-  });
-
   testWidgets('city pins pop in when they appear (and a light tick)', (tester) async {
     await pumpMap(tester);
     final haptics = <Object?>[];
@@ -344,28 +299,6 @@ void main() {
     expect(haptics, isEmpty);
   });
 
-  testWidgets('the style switch (debug builds): every style draws, the legend follows',
-      (tester) async {
-    await pumpMap(tester);
-    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
-    expect(container.read(mapStyleProvider), MapStyle.standard);
-    for (final style in MapStyle.values) {
-      await tester.tap(find.byIcon(Icons.layers_outlined));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(style.label).last);
-      await tester.pumpAndSettle();
-      expect(container.read(mapStyleProvider), style);
-      final painter = tester
-          .widgetList<CustomPaint>(find.byType(CustomPaint))
-          .map((c) => c.painter)
-          .whereType<WorldMapPainter>()
-          .single;
-      expect(painter.style, style);
-      expect(painter.tiles == null, style == MapStyle.flat);
-      expect(tester.takeException(), isNull);
-    }
-  });
-
   testWidgets('tap a country → sheet with totals, cities; close → gone', (tester) async {
     await pumpMap(tester);
 
@@ -385,12 +318,79 @@ void main() {
     expect(find.text('Romania'), findsNothing);
   });
 
-  testWidgets('find a country → restricted country shows total only', (tester) async {
+  testWidgets('the map is flat: one land colour, no styles, no region lines', (tester) async {
     await pumpMap(tester);
-    await tester.tap(find.byTooltip('Find a country'));
+    final painter = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((c) => c.painter)
+        .whereType<WorldMapPainter>()
+        .single;
+    expect(painter.palette.fillFor(hasTeachers: false), const Color(0xFFDEDAD2));
+    expect(painter.effects, isNotNull, reason: 'the cached land shadow and glow');
+    expect(painter.effects!.shadow, isNotNull);
+    expect(painter.effects!.glow, isNotNull, reason: 'the sample has countries with teachers');
+    expect(find.byIcon(Icons.layers_outlined), findsNothing, reason: 'no style switch');
+    expect(find.textContaining('Did you know', findRichText: true), findsNothing);
+    // the sea: a gradient fixed to the screen, behind the moving map
+    final sea = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox)).where(
+        (b) => (b.decoration as BoxDecoration?)?.gradient is RadialGradient);
+    expect(sea, hasLength(1));
+    expect(find.ancestor(of: find.byWidget(sea.single), matching: find.byType(InteractiveViewer)),
+        findsNothing);
+  });
+
+  testWidgets('search: all countries, ISP ones first with their count; pick flies and selects',
+      (tester) async {
+    await pumpMap(tester);
+    expect(find.text('Search a country'), findsOneWidget);
+    expect(find.byIcon(Icons.search), findsOneWidget);
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'ro');
     await tester.pumpAndSettle();
+    final rows = tester.widgetList<ListTile>(find.byType(ListTile)).toList();
+    final names = [for (final r in rows) (r.title as Text).data];
+    // Romania (teachers) before countries without teachers
+    expect(names.first, 'Romania');
+    expect(find.text('42 teachers'), findsOneWidget);
+    expect(names, contains('Croatia'), reason: 'countries without teachers are found too');
+    expect(rows.where((r) => (r.title as Text).data == 'Croatia').single.trailing, isNull);
+
+    await tester.tap(find.text('Romania'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    expect(container.read(mapSelectionProvider).country, 'RO');
+    expect(inSheet('Romania'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()),
+        reason: 'the keyboard closes');
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.text('Croatia'), findsNothing, reason: 'the list closed');
+    // flew there: Romania's label point is near the middle of the map above the sheet
+    final body = tester.getRect(find.byType(InteractiveViewer));
+    final at = MapCamera.toScreen(camera(tester), g.countries['RO']!.label);
+    expect(at.dx, closeTo(body.width / 2, body.width * 0.2));
+    expect(MapCamera.scaleOf(camera(tester)), greaterThan(MapCamera.minScale(body.size, g.size)));
+  });
+
+  test('search ranking and folding', () {
+    final entries = <CountrySearchEntry>[
+      (code: 'CI', name: "Côte d'Ivoire", stats: null),
+      (code: 'MN', name: 'Mongolia', stats: const CountryStats(code: 'MN', fewerThan3: true)),
+      (code: 'MA', name: 'Morocco', stats: null),
+      (code: 'RO', name: 'Romania', stats: const CountryStats(code: 'RO', teachers: 1)),
+    ];
+    expect(CountrySearchField.matches(entries, 'cote').single.code, 'CI');
+    expect([for (final e in CountrySearchField.matches(entries, 'o')) e.code], ['MN', 'RO', 'CI', 'MA']);
+    expect(CountrySearchField.matches(entries, '  '), isEmpty);
+    expect(CountrySearchField.teachersText(entries[1].stats!), 'Fewer than 3');
+    expect(CountrySearchField.teachersText(entries[3].stats!), '1 teacher');
+  });
+
+  testWidgets('search → restricted country shows total only', (tester) async {
+    await pumpMap(tester);
+    await tester.tap(find.byType(TextField));
     await tester.enterText(find.byType(TextField), 'mong');
     await tester.pumpAndSettle();
+    expect(find.text('Fewer than 3'), findsOneWidget, reason: 'its count in the list');
     await tester.tap(find.text('Mongolia'));
     await tester.pumpAndSettle();
 

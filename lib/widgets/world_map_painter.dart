@@ -1,20 +1,20 @@
-import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../models/map_geometry.dart';
-import '../models/map_style.dart';
-import '../services/map_tiles.dart';
+import 'map_effects.dart';
 import 'world_map_palette.dart';
 
 /// Paints the land, in map units, inside the InteractiveViewer (which scales and moves
-/// the result).
+/// the result). The sea is the screen's background (a gradient fixed to the screen).
 ///
 /// Borders must look equally thin at every zoom, so their width is divided by the
 /// zoom. To avoid repainting the whole world on every frame of a pinch, the zoom
 /// passed in here ([strokeScale]) is rounded to steps of about 19%: panning never
 /// repaints (the picture is just moved), zooming repaints only when it crosses a
-/// step or the outlines switch between world and detail.
+/// step or the outlines switch between world and detail. The blurred land shadow and
+/// the glow of the countries with teachers come ready-made from [effects] (images).
 class WorldMapPainter extends CustomPainter {
   WorldMapPainter({
     required this.geometry,
@@ -23,10 +23,8 @@ class WorldMapPainter extends CustomPainter {
     required this.strokeScale,
     required this.useDetail,
     required this.selected,
-    this.regionStrength = 0,
-    this.style = MapStyle.flat,
-    this.tiles,
-  }) : super(repaint: tiles);
+    this.effects,
+  }) : super(repaint: effects);
 
   final MapGeometry geometry;
 
@@ -38,200 +36,57 @@ class WorldMapPainter extends CustomPainter {
   final bool useDetail;
   final String? selected;
 
-  /// How land and sea are drawn; the raster layers come from [tiles] (none: flat).
-  final MapStyle style;
-  final MapTiles? tiles;
-
-  /// A region's border is drawn once the region is at least this many points across on
-  /// screen (the smaller of the two regions it separates).
-  static const double regionMinPixels = 50;
-  static final double _bucketMiddle = math.pow(2, 0.25).toDouble();
+  /// The land shadow and the glow, as images (none: not drawn, e.g. in tests).
+  final MapEffects? effects;
 
   /// Zoom (pixels per map unit) from which rivers are drawn.
   static const riversFrom = 0.4;
 
-  /// How strongly region (Admin 1) borders are drawn: 0 at the world view, 1 when zoomed
-  /// into a country (see WorldMapPalette.regionLine). They are always drawn, for every
-  /// country, as one cached path per detail level. No region names.
-  final double regionStrength;
-
-  /// All land (every country and disputed area) as one path, per detail level: for the
-  /// coastline shadow, the physical colours and the fade of the unselected land.
-  static final _land = Expando<({Path world, Path detail})>();
-
-  static ({Path world, Path detail}) landOf(MapGeometry g) => _land[g] ??= () {
-        final world = Path();
-        final detail = Path();
-        for (final c in g.countries.values) {
-          world.addPath(c.world, Offset.zero);
-          detail.addPath(c.detail, Offset.zero);
-        }
-        for (final d in g.disputed) {
-          world.addPath(d.world, Offset.zero);
-          detail.addPath(d.detail, Offset.zero);
-        }
-        return (world: world, detail: detail);
-      }();
-
-  /// Grey depth (0 shallow … 255 deep) → [WorldMapPalette.oceanDeep], more opaque the
-  /// deeper.
-  ColorFilter get _depthFilter {
-    final c = palette.oceanDeep;
-    final k = palette.oceanDepthStrength;
-    return ColorFilter.matrix([
-      0, 0, 0, 0, c.r * 255, //
-      0, 0, 0, 0, c.g * 255,
-      0, 0, 0, 0, c.b * 255,
-      k, 0, 0, 0, 0,
-    ]);
-  }
-
-  /// Grey relief (128 flat) with more contrast, easing off when zoomed far in (the
-  /// 1:50m relief has no more detail to give there).
-  ColorFilter get _reliefFilter {
-    final fade = (1 - math.log(math.max(strokeScale, 1) / 1) / math.ln2 / 4).clamp(0.45, 1.0);
-    final k = 1 + (palette.reliefContrast - 1) * fade;
-    final o = 128 * (1 - k);
-    return ColorFilter.matrix([
-      k, 0, 0, 0, o, //
-      k, 0, 0, 0, o,
-      k, 0, 0, 0, o,
-      0, 0, 0, 1, 0,
-    ]);
-  }
-
-  void _drawLayer(Canvas canvas, MapLayer layer, Paint paint) {
-    final t = tiles;
-    if (t == null) return;
-    for (final tile in t.tilesOf(layer)) {
-      canvas.drawImageRect(tile.image, MapTile.source, tile.rect, paint);
-    }
+  void _drawEffect(Canvas canvas, ui.Image? image) {
+    final e = effects;
+    if (e == null || image == null) return;
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      e.rect,
+      Paint()..filterQuality = FilterQuality.low,
+    );
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final map = Offset.zero & size;
-    final land = landOf(geometry);
-    final landPath = useDetail ? land.detail : land.world;
-    Path shape(MapCountryShape c) => useDetail ? c.detail : c.world;
-    final px = 1 / strokeScale; // one on-screen point, in map units
-
-    canvas.save();
-    canvas.clipRect(map); // tiles run past the map's bottom edge
-
-    // the sea: its colour is the screen's background; deeper water darker
-    if (style.showsOceanDepth) {
-      _drawLayer(canvas, MapLayer.ocean,
-          Paint()
-            ..filterQuality = FilterQuality.medium
-            ..colorFilter = _depthFilter);
-    }
-
-    // the land, lifted off the sea by a soft shadow along the coast
-    canvas.drawPath(
-      landPath.shift(palette.coastShadowOffset * px),
-      Paint()
-        ..color = palette.coastShadow
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, palette.coastShadowBlur * px),
-    );
-
-    _paintLand(canvas, shape, landPath, px);
-
-    final sel = selected == null ? null : geometry.countries[selected];
-    if (sel != null) {
-      // everything else fades: the sea's colour laid over the land at 40% is the land at
-      // 60% (the sea itself doesn't change)
-      canvas.drawPath(
-          landPath, Paint()..color = palette.ocean.withValues(alpha: 1 - palette.othersOpacity));
-
-      // the selected country, lifted a little over its own soft shadow, with a glow
-      final lift = Offset(0, -palette.selectedLift * px);
-      canvas.drawPath(
-        shape(sel).shift(Offset(0, palette.selectedLift * px)),
-        Paint()
-          ..color = palette.selectedShadow
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, palette.selectedShadowBlur * px),
-      );
-      canvas.save();
-      canvas.translate(lift.dx, lift.dy);
-      canvas.clipPath(shape(sel));
-      _paintLand(canvas, shape, landPath, px, only: sel);
-      canvas.restore();
-
-      final outline = shape(sel).shift(lift);
-      final stroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeJoin = StrokeJoin.round;
-      canvas.drawPath(
-        outline,
-        stroke
-          ..color = palette.selectedGlow
-          ..strokeWidth = 3 * px
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, palette.selectedGlowBlur * px),
-      );
-      stroke.maskFilter = null;
-      canvas.drawPath(
-        outline,
-        stroke
-          ..color = palette.selectedHalo
-          ..strokeWidth = palette.selectedHaloWidth * px,
-      );
-      canvas.drawPath(
-        outline,
-        stroke
-          ..color = palette.selectedOutline
-          ..strokeWidth = palette.selectedWidth * px,
-      );
-    }
-    canvas.restore();
-  }
-
-  /// The land and everything on it: fills (or the natural colours), relief, region
-  /// lines, rivers, lakes, disputed areas and borders. With [only], just that country
-  /// (the canvas is already clipped to it).
-  void _paintLand(
-    Canvas canvas,
-    Path Function(MapCountryShape) shape,
-    Path landPath,
-    double px, {
-    MapCountryShape? only,
-  }) {
     final fill = Paint()..style = PaintingStyle.fill;
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round;
-    final countries = only != null ? [only] : geometry.countries.values;
+    final px = 1 / strokeScale; // one on-screen point, in map units
+    Path shape(MapCountryShape c) => useDetail ? c.detail : c.world;
+    Path disputedShape(MapDisputedShape d) => useDetail ? d.detail : d.world;
 
-    if (style.isPhysical) {
-      // natural colours, inside the coastlines; teachers' countries tinted blue
-      canvas.save();
-      canvas.clipPath(only != null ? shape(only) : landPath);
-      fill.color = palette.ocean; // under the tiles while they load
-      canvas.drawPath(only != null ? shape(only) : landPath, fill);
-      _drawLayer(canvas, MapLayer.physical, Paint()..filterQuality = FilterQuality.medium);
-      canvas.restore();
-      for (final c in countries) {
-        if (!active.contains(c.code)) continue;
-        canvas.drawPath(shape(c), fill..color = palette.physicalActiveTint);
-      }
-    } else {
-      for (final c in countries) {
-        fill.color = palette.fillFor(hasTeachers: active.contains(c.code), shade: c.shade);
-        canvas.drawPath(shape(c), fill);
-      }
+    // the land, lifted off the sea
+    _drawEffect(canvas, effects?.shadow);
+
+    // land without teachers: one warm grey, thin warm borders
+    fill.color = palette.land;
+    for (final c in geometry.countries.values) {
+      if (!active.contains(c.code)) canvas.drawPath(shape(c), fill);
+    }
+    for (final d in geometry.disputed) {
+      canvas.drawPath(disputedShape(d), fill);
+    }
+    stroke
+      ..color = palette.border
+      ..strokeWidth = palette.borderWidth * px;
+    for (final c in geometry.countries.values) {
+      if (!active.contains(c.code)) canvas.drawPath(shape(c), stroke);
     }
 
-    final (regionColour, regionWidth) = palette.regionLine(regionStrength);
-    stroke
-      ..color = regionColour
-      ..strokeWidth = regionWidth * px;
-    // a region's border only once the region is about [regionMinPixels] across on screen
-    for (final buckets in geometry.regionLines.values) {
-      buckets.forEach((b, lines) {
-        // the middle of the bucket (its sizes run from 2^(b/2) to 2^((b+1)/2))
-        if (MapGeometry.regionSizeOf(b) * _bucketMiddle * strokeScale < regionMinPixels) return;
-        canvas.drawPath(useDetail ? lines.detail : lines.world, stroke);
-      });
+    // countries with teachers: navy, a soft glow around them, a thin white border
+    _drawEffect(canvas, effects?.glow);
+    fill.color = palette.active;
+    for (final code in active) {
+      final c = geometry.countries[code];
+      if (c != null) canvas.drawPath(shape(c), fill);
     }
 
     // at world zoom rivers would only be clutter
@@ -245,45 +100,55 @@ class WorldMapPainter extends CustomPainter {
     }
     canvas.drawPath(geometry.lakes, fill..color = palette.ocean);
 
-    // disputed areas over the regions and the water too (they belong to no country's
-    // regions); in the physical style they are natural land like the rest
-    if (only == null && !style.isPhysical) {
-      for (final d in geometry.disputed) {
-        fill.color = palette.fillFor(hasTeachers: false, shade: d.shade);
-        canvas.drawPath(useDetail ? d.detail : d.world, fill);
-      }
+    stroke
+      ..color = palette.activeBorder
+      ..strokeWidth = palette.activeBorderWidth * px;
+    for (final code in active) {
+      final c = geometry.countries[code];
+      if (c != null) canvas.drawPath(shape(c), stroke);
     }
-    // the mountains through the colours; neutral (no change) over flat land and water,
-    // so no clip is needed. All tiles in one layer blended once (softLight reads what is
-    // under it: one read for the layer, not one per tile).
-    if (style.showsRelief && (tiles?.has(MapLayer.relief) ?? false)) {
-      canvas.saveLayer(null, Paint()..blendMode = BlendMode.softLight);
-      _drawLayer(
-          canvas,
-          MapLayer.relief,
-          Paint()
-            ..filterQuality = FilterQuality.medium
-            ..colorFilter = _reliefFilter);
-      canvas.restore();
-    }
+
+    // disputed areas: ordinary land over everything (never part of a country's colour),
+    // with their own border
+    fill.color = palette.land;
     stroke
       ..color = palette.border
       ..strokeWidth = palette.borderWidth * px;
-    for (final c in countries) {
-      canvas.drawPath(shape(c), stroke);
+    for (final d in geometry.disputed) {
+      canvas.drawPath(disputedShape(d), fill);
+      canvas.drawPath(disputedShape(d), stroke);
     }
-    if (only == null) {
-      for (final d in geometry.disputed) {
-        canvas.drawPath(useDetail ? d.detail : d.world, stroke);
-      }
-    }
-    if (style.isPhysical) {
-      stroke
-        ..color = palette.physicalActiveOutline
-        ..strokeWidth = palette.physicalActiveWidth * px;
-      for (final c in countries) {
-        if (active.contains(c.code)) canvas.drawPath(shape(c), stroke);
-      }
+
+    final sel = selected == null ? null : geometry.countries[selected];
+    if (sel != null) {
+      // all other land fades: the sea's colour laid over it at 40% (the sea itself
+      // doesn't change)
+      final world = Offset.zero & size;
+      canvas.save();
+      canvas.clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(world.inflate(world.longestSide))
+          ..addPath(shape(sel), Offset.zero),
+      );
+      canvas.drawPath(
+        MapEffects.landOf(geometry, detail: useDetail),
+        fill..color = palette.ocean.withValues(alpha: 1 - palette.othersOpacity),
+      );
+      canvas.restore();
+
+      canvas.drawPath(
+        shape(sel),
+        stroke
+          ..color = palette.selectedHalo
+          ..strokeWidth = palette.selectedHaloWidth * px,
+      );
+      canvas.drawPath(
+        shape(sel),
+        stroke
+          ..color = palette.selectedOutline
+          ..strokeWidth = palette.selectedWidth * px,
+      );
     }
   }
 
@@ -295,9 +160,7 @@ class WorldMapPainter extends CustomPainter {
       old.strokeScale != strokeScale ||
       old.useDetail != useDetail ||
       old.selected != selected ||
-      old.regionStrength != regionStrength ||
-      old.style != style ||
-      old.tiles != tiles;
+      old.effects != effects;
 }
 
 /// What is under the finger (or the region just tapped), over the map. Separate from

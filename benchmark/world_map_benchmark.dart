@@ -6,8 +6,6 @@
 //
 // Results are printed as lines starting with "MAPBENCH". With
 // --dart-define=MAP_BENCH_AUTO=false it only opens the map (for looking at it).
-// Every map style is measured in turn (MapStyle.values); --dart-define=MAP_STYLES=flat,physical
-// measures only those.
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -16,13 +14,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:my_app/models/map_style.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/map_stats_repository.dart';
 
 const _auto = bool.fromEnvironment('MAP_BENCH_AUTO', defaultValue: true);
-const _styles = String.fromEnvironment('MAP_STYLES');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -94,21 +90,12 @@ class _Bench {
     await _idle();
     await _open('warm (shapes already cached)');
 
-    final styles = _styles.isEmpty
-        ? MapStyle.values
-        : [for (final n in _styles.split(',')) MapStyle.values.byName(n.trim())];
-    for (final style in styles) {
-      c.read(mapStyleProvider.notifier).set(style);
-      _log('— style: ${style.label}');
-      await _idle(); // its tiles load
-      await _styleRun(style.name);
-    }
+    await _moves();
     _log('done');
   }
 
-  Future<void> _styleRun(String style) async {
-    Future<void> measure(String label, Future<void> Function() body) =>
-        _measure('[$style] $label', body);
+  Future<void> _moves() async {
+    Future<void> measure(String label, Future<void> Function() body) => _measure(label, body);
     final size = view.physicalSize / view.devicePixelRatio;
     final mid = Offset(size.width / 2, size.height * 0.45);
 

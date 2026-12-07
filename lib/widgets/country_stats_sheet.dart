@@ -4,7 +4,7 @@ import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
 import 'world_map_palette.dart';
 
-const _p = WorldMapPalette.clearSky;
+const _p = WorldMapPalette.paperNavy;
 
 /// The draggable sheet that slides up when a country is selected. It sits in a
 /// Stack above the map, so the visible part of the map stays interactive.
@@ -23,7 +23,6 @@ class CountryStatsSheet extends StatelessWidget {
     required this.onCityTap,
     required this.onClose,
     required this.initialSize,
-    this.didYouKnow,
   });
 
   final String countryName;
@@ -41,10 +40,6 @@ class CountryStatsSheet extends StatelessWidget {
 
   /// Starting height, as a fraction of the space under the app bar.
   final double initialSize;
-
-  /// A line about the country itself (capital, population: Natural Earth, not teacher
-  /// data), under its name.
-  final String? didYouKnow;
 
   @override
   Widget build(BuildContext context) {
@@ -93,19 +88,6 @@ class CountryStatsSheet extends StatelessWidget {
                   ),
                 ],
               ),
-              if (didYouKnow case final fact?)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8, bottom: 4),
-                  child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(
-                          text: 'Did you know? ',
-                          style: _p.ui(13, FontWeight.w600, color: _p.textMuted)),
-                      TextSpan(text: fact),
-                    ]),
-                    style: _p.ui(13, FontWeight.w400, color: _p.textMuted),
-                  ),
-                ),
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.only(right: 8),

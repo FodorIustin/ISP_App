@@ -6,11 +6,10 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
-import '../models/map_style.dart';
 import '../providers/world_map_providers.dart';
 import '../services/map_camera.dart';
 import '../services/map_hit_test.dart';
-import '../services/map_tiles.dart';
+import 'map_effects.dart';
 import 'push_pin.dart';
 import 'world_map_overlay.dart';
 import 'world_map_painter.dart';
@@ -39,9 +38,7 @@ class WorldMapView extends StatefulWidget {
     this.topInset = 0,
     this.legendInset = 0,
     required this.onTapCity,
-    this.palette = WorldMapPalette.clearSky,
-    this.style = MapStyle.flat,
-    this.tiles,
+    this.palette = WorldMapPalette.paperNavy,
     this.onTouch,
   });
 
@@ -66,10 +63,6 @@ class WorldMapView extends StatefulWidget {
   final void Function(String country, String cityId) onTapCity;
 
   final WorldMapPalette palette;
-
-  /// How land and sea are drawn, and the raster tiles for it (none: flat only).
-  final MapStyle style;
-  final MapTiles? tiles;
 
   /// A finger touched the map (e.g. to stop the Explore tour).
   final VoidCallback? onTouch;
@@ -138,9 +131,13 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
 
   MapGeometry get _g => widget.geometry;
 
+  /// The land shadow and the glow of the countries with teachers, as cached images.
+  late MapEffects _effects;
+
   @override
   void initState() {
     super.initState();
+    _effects = MapEffects(widget.geometry, widget.palette);
     _fly = AnimationController(vsync: this, duration: const Duration(milliseconds: 400))
       ..addListener(_onFlyTick);
     _drop = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
@@ -159,6 +156,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
     _pulse.dispose();
     _labelFade.dispose();
     _pinPop.dispose();
+    _effects.dispose();
     _camera?.dispose();
     super.dispose();
   }
@@ -179,7 +177,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       return;
     }
     _updateDetail(MapCamera.scaleOf(camera.value), rebuild: true);
-    _showTiles();
+    _updateEffects();
     // names: again at once when the zoom crosses a step, and when the map comes to rest
     final step = _overlay?.stepAt(MapCamera.scaleOf(camera.value));
     if (step != _labelStep) _decideLabels();
@@ -198,21 +196,20 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
     if (rebuild) setState(() {});
   }
 
-  /// Loads the raster tiles for what is on screen (the style's layers).
-  void _showTiles() {
-    final tiles = widget.tiles;
+  /// Redraws the cached land shadow and glow if the zoom step, the countries with
+  /// teachers or the part of the map on screen need it (cheap otherwise).
+  void _updateEffects() {
     final camera = _camera;
-    if (tiles == null || camera == null || _viewport.isEmpty) return;
-    final layers = {
-      if (widget.style.showsRelief) MapLayer.relief,
-      if (widget.style.showsOceanDepth) MapLayer.ocean,
-      if (widget.style.isPhysical) MapLayer.physical,
-    };
-    if (layers.isEmpty) return;
+    if (camera == null || _viewport.isEmpty) return;
     final m = camera.value;
-    final visible = Rect.fromPoints(
-        MapCamera.toMap(m, Offset.zero), MapCamera.toMap(m, _viewport.bottomRight(Offset.zero)));
-    tiles.show(layers, visible, MapCamera.scaleOf(m) * _devicePixelRatio);
+    _effects.update(
+      visible: Rect.fromPoints(
+          MapCamera.toMap(m, Offset.zero), MapCamera.toMap(m, _viewport.bottomRight(Offset.zero))),
+      scale: _strokeScale,
+      devicePixelRatio: _devicePixelRatio,
+      active: _active,
+      useDetail: _useDetail,
+    );
   }
 
   /// Flies the camera to [target]: [duration] when close; when far, longer, zooming
@@ -257,8 +254,11 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
   @override
   void didUpdateWidget(WorldMapView old) {
     super.didUpdateWidget(old);
-    if (widget.palette != old.palette || widget.style != old.style) _dropOverlay();
-    if (widget.style != old.style || widget.tiles != old.tiles) _showTiles();
+    if (widget.palette != old.palette) _dropOverlay();
+    if (widget.geometry != old.geometry || widget.palette != old.palette) {
+      _effects.dispose();
+      _effects = MapEffects(widget.geometry, widget.palette);
+    }
     final sel = widget.selection;
     if (sel.request == old.selection.request || _camera == null) return;
 
@@ -285,11 +285,6 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
       minScale: _minScale,
     ));
   }
-
-  /// Region borders: 0 at the world view, 1 from 8× (zoomed into a country); follows the
-  /// zoom steps the land is repainted at anyway.
-  double get _regionStrength =>
-      (math.log(_strokeScale / _minScale) / math.ln2 / 3).clamp(0.0, 1.0);
 
   /// The part of the screen names may use: not under the summary, the legend or the sheet.
   Rect get _labelArea => EdgeInsets.only(
@@ -476,8 +471,6 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
         cityPins: CityPin.of(widget.stats, _g),
         palette: widget.palette,
         countryName: (code) => _g.names.countryName(code, locale),
-        // on the physical style's light tint, names stay dark
-        lightNamesOnActive: !widget.style.isPhysical,
       );
     }
   }
@@ -499,7 +492,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
         _fittedViewport = _viewport;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          _showTiles();
+          _updateEffects();
           _settle();
         });
       } else if (!_userMoved && _viewport != _fittedViewport) {
@@ -510,6 +503,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
         });
       }
       final camera = _camera!;
+      _updateEffects(); // (the countries with teachers may have changed)
       // thresholds for city pins and names (only the big ones, openingNames, at the
       // world view the map opens with)
       _overlay!.worldScale = _minScale;
@@ -534,6 +528,10 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
           onDoubleTap: _onDoubleTap,
           child: Stack(
             children: [
+              // the sea: a soft gradient fixed to the screen, under the moving map
+              Positioned.fill(
+                child: DecoratedBox(decoration: BoxDecoration(gradient: widget.palette.oceanGradient)),
+              ),
               InteractiveViewer(
                 transformationController: camera,
                 constrained: false,
@@ -560,9 +558,7 @@ class _WorldMapViewState extends State<WorldMapView> with TickerProviderStateMix
                           strokeScale: _strokeScale,
                           useDetail: _useDetail,
                           selected: widget.selection.country,
-                          regionStrength: _regionStrength,
-                          style: widget.style,
-                          tiles: widget.style == MapStyle.flat ? null : widget.tiles,
+                          effects: _effects,
                         ),
                       ),
                     ),

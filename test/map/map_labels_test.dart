@@ -71,7 +71,7 @@ void main() {
           geometry: g,
           pins: CountryPin.of(stats, g),
           cityPins: CityPin.of(stats, g),
-          palette: WorldMapPalette.clearSky,
+          palette: WorldMapPalette.paperNavy,
           countryName: (c) => g.names.countryName(c, const Locale('en')),
           worldScale: minScale,
         );
@@ -380,10 +380,10 @@ void main() {
     test('names: white on a country with teachers, dark elsewhere', () {
       final l = layout(overlay, fitted('RO'), selected: 'RO');
       final ro = l.labels.firstWhere((x) => x.text.toLowerCase() == 'romania');
-      expect((ro.painter.text! as TextSpan).style!.color, WorldMapPalette.clearSky.labelLight);
+      expect((ro.painter.text! as TextSpan).style!.color, WorldMapPalette.paperNavy.labelLight);
       final others = l.labels.where((x) => x.text.toLowerCase() == 'turkey');
       for (final x in others) {
-        expect((x.painter.text! as TextSpan).style!.color, WorldMapPalette.clearSky.labelDark);
+        expect((x.painter.text! as TextSpan).style!.color, WorldMapPalette.paperNavy.labelDark);
       }
     });
 

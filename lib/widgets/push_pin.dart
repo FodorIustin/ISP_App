@@ -107,7 +107,7 @@ class PushPinIcon extends StatelessWidget {
 class _PushPinIconPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) => PushPin.paint(
-      canvas, Offset(size.width / 2, size.height), WorldMapPalette.clearSky,
+      canvas, Offset(size.width / 2, size.height), WorldMapPalette.paperNavy,
       scale: size.height / PushPin.height);
 
   @override

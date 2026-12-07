@@ -1,15 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
-import '../models/map_style.dart';
 import '../providers/world_map_providers.dart';
-import '../widgets/country_search_sheet.dart';
+import '../widgets/country_search_field.dart';
 import '../widgets/country_stats_sheet.dart';
 import '../widgets/push_pin.dart';
 import '../widgets/world_map_palette.dart';
@@ -27,17 +25,18 @@ class WorldMapScreen extends ConsumerWidget {
   /// Height of the Explore card at the bottom (above the safe area).
   static const _tourCardHeight = 132.0;
 
+  /// The search field at the top of the map, and the space under it.
+  static const _searchHeight = 52.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final geometry = ref.watch(mapGeometryProvider);
     final stats = ref.watch(mapStatsProvider);
     final selection = ref.watch(mapSelectionProvider);
     final select = ref.read(mapSelectionProvider.notifier);
-    final style = ref.watch(mapStyleProvider);
     final tour = ref.watch(mapTourProvider);
-    final facts = ref.watch(mapFactsProvider).value;
     final tours = ref.read(mapTourProvider.notifier);
-    const palette = WorldMapPalette.clearSky;
+    const palette = WorldMapPalette.paperNavy;
 
     final g = geometry.value;
     final live = stats.value;
@@ -56,25 +55,6 @@ class WorldMapScreen extends ConsumerWidget {
           foregroundColor: palette.text,
           surfaceTintColor: palette.surface,
           elevation: 0,
-          actions: [
-            // compare the map styles (debug builds only; the app uses MapStyle.standard)
-            if (kDebugMode)
-              PopupMenuButton<MapStyle>(
-                tooltip: 'Map style (debug): ${style.label}',
-                icon: const Icon(Icons.layers_outlined),
-                initialValue: style,
-                onSelected: ref.read(mapStyleProvider.notifier).set,
-                itemBuilder: (context) => [
-                  for (final s in MapStyle.values)
-                    CheckedPopupMenuItem(value: s, checked: s == style, child: Text(s.label)),
-                ],
-              ),
-            IconButton(
-              tooltip: 'Find a country',
-              icon: const Icon(Icons.search),
-              onPressed: ready && s.isNotEmpty ? () => _openSearch(context, g, s, select) : null,
-            ),
-          ],
         ),
         body: error != null && !ready
             ? _Message('The map could not be loaded.\n$error', palette)
@@ -97,11 +77,13 @@ class WorldMapScreen extends ConsumerWidget {
                                   ? tourHeight
                                   : (code == null ? 0 : sheetHeight),
                               palette: palette,
-                              style: style,
-                              tiles: ref.watch(mapTilesProvider),
                               // touching the map ends the tour (the country stays selected)
-                              onTouch: tour == null ? null : tours.stop,
-                              topInset: 52,
+                              // and closes the keyboard
+                              onTouch: () {
+                                tours.stop();
+                                FocusManager.instance.primaryFocus?.unfocus();
+                              },
+                              topInset: _searchHeight + 52,
                               legendInset: 96 + MediaQuery.paddingOf(context).bottom,
                               onTapCity: (country, city) =>
                                   select.selectCity(city, country: country),
@@ -110,7 +92,7 @@ class WorldMapScreen extends ConsumerWidget {
                             ),
                           ),
                           Positioned(
-                              left: 12, right: 12, bottom: 0, child: _Legend(palette, style)),
+                              left: 12, right: 12, bottom: 0, child: _Legend(palette)),
                           if (code == null && tour == null && s.isNotEmpty)
                             Positioned(
                               right: 12,
@@ -123,7 +105,7 @@ class WorldMapScreen extends ConsumerWidget {
                           Positioned(
                             left: 12,
                             right: 12,
-                            top: 10,
+                            top: 10 + _searchHeight,
                             child: IgnorePointer(
                               child: Column(
                                 children: [
@@ -134,6 +116,20 @@ class WorldMapScreen extends ConsumerWidget {
                                   ],
                                 ],
                               ),
+                            ),
+                          ),
+                          // over the summary: its list of matches opens downwards
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            top: 10,
+                            child: CountrySearchField(
+                              entries: _searchEntries(context, g, s),
+                              palette: palette,
+                              onPick: (c) {
+                                tours.stop();
+                                select.selectCountry(c); // flies there and selects it
+                              },
                             ),
                           ),
                           Positioned.fill(
@@ -171,7 +167,6 @@ class WorldMapScreen extends ConsumerWidget {
                                       onCityTap: select.selectCity,
                                       onClose: select.clear,
                                       initialSize: _sheetSize,
-                                      didYouKnow: facts?[code]?.sentence(),
                                     ),
                             ),
                           ),
@@ -206,20 +201,15 @@ class WorldMapScreen extends ConsumerWidget {
         : "The numbers couldn't be loaded.";
   }
 
-  Future<void> _openSearch(
-    BuildContext context,
-    MapGeometry g,
-    Map<String, CountryStats> stats,
-    MapSelectionNotifier select,
-  ) async {
+  /// Every country on the map, for the search: name in the app's language, numbers
+  /// when it has ISP teachers.
+  static List<CountrySearchEntry> _searchEntries(
+      BuildContext context, MapGeometry g, Map<String, CountryStats> stats) {
     final locale = Localizations.localeOf(context);
-    final entries = <CountrySearchEntry>[
-      for (final st in stats.values)
-        if (g.countries.containsKey(st.code))
-          (code: st.code, name: g.names.countryName(st.code, locale), stats: st),
-    ]..sort((a, b) => a.name.compareTo(b.name));
-    final code = await showCountrySearch(context, entries);
-    if (code != null) select.selectCountry(code);
+    return [
+      for (final code in g.countries.keys)
+        (code: code, name: g.names.countryName(code, locale), stats: stats[code]),
+    ];
   }
 }
 
@@ -327,9 +317,8 @@ class _OnlineRing extends StatelessWidget {
 
 /// One compact line; the ⓘ shows the remark about borders.
 class _Legend extends StatefulWidget {
-  const _Legend(this.palette, this.style);
+  const _Legend(this.palette);
   final WorldMapPalette palette;
-  final MapStyle style;
 
   @override
   State<_Legend> createState() => _LegendState();
@@ -365,15 +354,8 @@ class _LegendState extends State<_Legend> {
                       runSpacing: 6,
                       children: [
                         _item(_swatch(_p.ocean), 'Ocean'),
-                        _item(
-                            _swatch(widget.style.isPhysical ? _p.physicalLand : _p.shades.first),
-                            'No ISP teachers'),
-                        _item(
-                            widget.style.isPhysical
-                                ? _swatch(Color.alphaBlend(_p.physicalActiveTint, _p.physicalLand),
-                                    outline: _p.physicalActiveOutline)
-                                : _swatch(_p.active),
-                            'ISP teachers'),
+                        _item(_swatch(_p.land), 'No ISP teachers'),
+                        _item(_swatch(_p.active), 'ISP teachers'),
                         _item(_OnlineRing(_p), 'Online now'),
                         _item(const PushPinIcon(size: 18), 'City with ISP teachers'),
                       ],

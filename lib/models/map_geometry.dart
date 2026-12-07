@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui';
 
 import '../services/country_names.dart';
@@ -15,7 +14,6 @@ class MapGeometry {
     required this.names,
     required this.lakes,
     required this.rivers,
-    this.regionLines = const {},
   });
 
   final Size size;
@@ -24,7 +22,7 @@ class MapGeometry {
   final Map<String, MapCountryShape> countries;
 
   /// Disputed areas (Crimea, Kashmir, Western Sahara…): drawn on top of the countries as
-  /// ordinary land in a shade of their own, with their own border; no name, never
+  /// ordinary land, with their own border; no name, never
   /// tappable, never part of any country's selection, outline or numbers.
   final List<MapDisputedShape> disputed;
 
@@ -37,17 +35,6 @@ class MapGeometry {
   /// Drawn only; a tap on a lake is a tap on its country.
   final Path lakes;
   final Path rivers;
-
-  /// The borders between regions (Admin 1) of every country (no coastlines, no country
-  /// borders), coarse and detailed, drawn at every zoom (assets/map/region_lines.json;
-  /// docs/world-map.md, "Map design spec (final)", A). Cached as one path per country and
-  /// level, so drawing skips what is off screen (about 4× faster zoomed in than one path),
-  /// and per size bucket: country → b → lines between regions about 2^(b/2) map units
-  /// across (the smaller of the two), so tiny regions are drawn only once big enough.
-  final Map<String, Map<int, ({Path world, Path detail})>> regionLines;
-
-  /// How big (map units across) the regions of size bucket [b] are, at least.
-  static double regionSizeOf(int b) => math.pow(2, b / 2).toDouble();
 
   MapCity? city(String countryCode, String cityId) {
     for (final c in cities[countryCode] ?? const <MapCity>[]) {
@@ -65,8 +52,6 @@ class MapCountryShape {
     required this.label,
     required this.world,
     required this.detail,
-    required this.regionCount,
-    this.shade = 0,
     this.shortName = '',
     this.labelTier = 3,
   });
@@ -80,13 +65,6 @@ class MapCountryShape {
   final int labelTier;
 
   final String code;
-
-  /// Which of the close shades it is drawn in while it has no teachers (0–3): computed
-  /// by the map build so that neighbours never share one (scripts/map/shades.mjs).
-  final int shade;
-
-  /// How many regions (Admin 1) it has; 0 or 1 = no region lines.
-  final int regionCount;
 
   /// Full extent (all islands and territories); used to prefilter hit-tests.
   final Rect bbox;
@@ -107,16 +85,12 @@ class MapCountryShape {
 class MapDisputedShape {
   const MapDisputedShape({
     required this.name,
-    this.shade = 0,
     required this.bbox,
     required this.world,
     required this.detail,
   });
 
   final String name;
-
-  /// Its land shade (0–3), never the same as a neighbouring country's.
-  final int shade;
   final Rect bbox;
   final Path world;
   final Path detail;

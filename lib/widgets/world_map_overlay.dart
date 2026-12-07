@@ -137,7 +137,6 @@ class MapOverlay {
     required this.countryName,
     this.cityPins = const [],
     this.worldScale = double.infinity,
-    this.lightNamesOnActive = true,
   });
 
   final MapGeometry geometry;
@@ -145,10 +144,6 @@ class MapOverlay {
   final List<CityPin> cityPins;
   final WorldMapPalette palette;
   final String Function(String code) countryName;
-
-  /// Names over a country with teachers are white (on its dark blue fill); false where
-  /// that fill is only a light tint (physical style): dark there too.
-  final bool lightNamesOnActive;
 
   /// City ids of pins that just appeared: they pop in (WorldMapOverlayPainter.pinPop).
   Set<String> poppingPins = const {};
@@ -403,7 +398,7 @@ class MapOverlay {
       if (c.code != selected && taken.any(box.inflate(2).overlaps)) continue;
       // white on a country with teachers, dark on the light land
       final under = _countryAt(MapCamera.toMap(m, box.center));
-      final onActive = lightNamesOnActive && under != null && _active.contains(under);
+      final onActive = under != null && _active.contains(under);
       final painter = this.text(text,
           palette.mapName(look.size, look.weight, onActive: onActive, letterSpacing: look.spacing));
       taken.add(box);

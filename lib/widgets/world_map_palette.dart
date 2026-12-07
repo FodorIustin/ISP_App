@@ -1,92 +1,67 @@
 import 'package:flutter/material.dart';
 
-/// The world map's theme, "Clear sky": every colour, stroke and font the map screen,
-/// its sheets, legend and summary use, in one place. On purpose it does not use the ISP
+/// The world map's theme, "Paper and navy – warm grey": every colour, stroke and font
+/// the map screen, its sheets, legend and summary use, in one place
+/// (docs/world-map.md, "Map design spec (final)"). On purpose it does not use the ISP
 /// brand colours (no Gold, Orange or Teal anywhere on this screen).
 class WorldMapPalette {
   const WorldMapPalette._();
 
-  static const clearSky = WorldMapPalette._();
+  static const paperNavy = WorldMapPalette._();
 
   // ── The map ─────────────────────────────────────────────────────────────────
 
-  /// The sea, and lakes.
-  Color get ocean => const Color(0xFFD6E6F5);
+  /// The sea: a soft radial gradient fixed to the screen (it does not move with the map),
+  /// lighter in the middle.
+  Color get oceanCentre => const Color(0xFFBBD3EC);
+  Color get oceanEdge => const Color(0xFF8FB3DA);
+  Gradient get oceanGradient => RadialGradient(
+        radius: 0.9,
+        colors: [oceanCentre, oceanEdge],
+      );
 
-  /// Countries without ISP teachers, by the shade index the map build gave each one
-  /// (scripts/map/shades.mjs), so neighbours never share one. Three shades; the fourth
-  /// only where three can't keep neighbours apart (about 17 of 236 countries).
-  List<Color> get shades => const [
-        Color(0xFF89A6CC),
-        Color(0xFF92ADD1),
-        Color(0xFF809FC8),
-        Color(0xFF7998C4),
-      ];
+  /// Lakes, the legend's sea swatch, and what the land fades towards when a country is
+  /// selected: between the gradient's two colours, nearer the middle.
+  Color get ocean => const Color(0xFFADC9E6);
+
+  /// Every country without ISP teachers (and disputed areas): one warm grey.
+  Color get land => const Color(0xFFDEDAD2);
 
   /// Every country with ISP teachers, whatever their number (the bubble has the number).
-  Color get active => const Color(0xFF2F5596);
+  Color get active => const Color(0xFF22446F);
 
-  /// Country borders: white 80%, always.
-  Color get border => const Color(0xCCFFFFFF);
+  /// Country borders between countries without teachers, ~0.6 px at any zoom.
+  Color get border => const Color(0xFFC7C1B6);
+  double get borderWidth => 0.6;
 
-  /// Region (Admin 1) borders, by how far the map is zoomed in: [t] 0 at the world view
-  /// (white 30%, 0.4 px) to 1 when zoomed into a country (white 55%, 0.6 px).
-  (Color, double) regionLine(double t) {
-    final k = t.clamp(0.0, 1.0);
-    return (
-      const Color(0xFFFFFFFF).withValues(alpha: 0.30 + 0.25 * k),
-      0.4 + 0.2 * k,
-    );
-  }
+  /// A country with teachers: a thin white border (70%) and a soft glow of its own colour
+  /// around it (blur ~3 px, 40%).
+  Color get activeBorder => const Color(0xB3FFFFFF);
+  double get activeBorderWidth => 0.8;
+  Color get activeGlow => const Color(0x6622446F);
+  double get activeGlowBlur => 3;
 
-  /// The sea colour at 80%.
-  Color get river => const Color(0xCCD6E6F5);
+  /// The land is lifted a little off the sea: a soft shadow under all land (~1 px down,
+  /// blur ~1.6 px, #2E4A68 at 30%). Cached as an image, so panning never blurs again.
+  Color get landShadow => const Color(0x4D2E4A68);
+  Offset get landShadowOffset => const Offset(0, 1);
+  double get landShadowBlur => 1.6;
+
+  /// Rivers: the lake colour at 80%.
+  Color get river => const Color(0xCCADC9E6);
 
   /// Laid over a country while a finger is on it.
-  Color get pressed => const Color(0x40FFFFFF);
+  Color get pressed => const Color(0x2622446F);
 
-  /// The selected country: a white outline over a darker halo.
+  /// The selected country: a white outline (~2 px) over a darker halo.
   Color get selectedOutline => const Color(0xFFFFFFFF);
   Color get selectedHalo => const Color(0x730F1932);
 
-  /// While a country is selected every other country shows at this opacity.
+  /// While a country is selected all other land shows at this opacity.
   double get othersOpacity => 0.6;
 
-  // ── Natural look (docs/world-map.md, "Map styles") ──────────────────────────
-
-  /// The deepest ocean, laid over [ocean] by depth (ocean-depth styles).
-  Color get oceanDeep => const Color(0xFF4F79B0);
-  double get oceanDepthStrength => 0.55;
-
-  /// How strongly the shaded relief shows (softLight over the land colours): its
-  /// contrast at the world view; it eases off when zoomed far in, where the 1:50m relief
-  /// would only be blur.
-  double get reliefContrast => 2.0;
-
-  /// The soft shadow along every coastline that lifts the land off the sea (on-screen
-  /// points).
-  Color get coastShadow => const Color(0x380F1932);
-  double get coastShadowBlur => 1.6;
-  Offset get coastShadowOffset => const Offset(0.5, 1.1);
-
-  /// The selected country is lifted a little, over a soft shadow, with a white glow.
-  double get selectedLift => 1.5;
-  Color get selectedShadow => const Color(0x590F1932);
-  double get selectedShadowBlur => 5;
-  Color get selectedGlow => const Color(0x99FFFFFF);
-  double get selectedGlowBlur => 4;
-
-  /// Physical style: countries with teachers get a soft blue tint and an outline.
-  Color get physicalActiveTint => const Color(0x4D3D74D6);
-  Color get physicalActiveOutline => const Color(0xE62F5596);
-  double get physicalActiveWidth => 1.4;
-
-  /// Physical style: legend swatch for land without teachers.
-  Color get physicalLand => const Color(0xFFC9D3A8);
-
   /// Fill of a country.
-  Color fillFor({required bool hasTeachers, int shade = 0}) =>
-      hasTeachers ? active : shades[shade.clamp(0, shades.length - 1)];
+  Color fillFor({required bool hasTeachers}) => hasTeachers ? active : land;
 
   // ── Country bubbles (and clusters) ──────────────────────────────────────────
 
@@ -110,11 +85,11 @@ class WorldMapPalette {
 
   // ── Names on the map ────────────────────────────────────────────────────────
 
-  /// On the light blue land and the sea: dark, with a thin white halo.
-  Color get labelDark => const Color(0xFF1B2A44);
-  Color get labelDarkHalo => const Color(0xE6FFFFFF);
+  /// On the warm grey land and the sea: dark grey, with a light halo.
+  Color get labelDark => const Color(0xFF3E4652);
+  Color get labelDarkHalo => const Color(0xE6F7F5F0);
 
-  /// On a country with teachers (#2F5596): white, with a thin dark halo.
+  /// On a country with teachers (#22446F): white, with a thin dark halo.
   Color get labelLight => const Color(0xFFFFFFFF);
   Color get labelLightHalo => const Color(0x8C0F1932);
 
@@ -138,9 +113,8 @@ class WorldMapPalette {
 
   // ── Strokes, in on-screen logical pixels at any zoom ────────────────────────
 
-  double get borderWidth => 0.8;
   double get riverWidth => 0.7;
-  double get selectedWidth => 2.2;
+  double get selectedWidth => 2.0;
   double get selectedHaloWidth => 5;
   double get onlineWidth => 2.5;
 
@@ -152,7 +126,7 @@ class WorldMapPalette {
   /// Bundled in assets/fonts/montserrat (SIL Open Font License): country names.
   static const labelFont = 'Montserrat';
 
-  /// A country name on the map: dark with a white halo, or white with a dark halo on a
+  /// A country name on the map: dark grey with a light halo, or white with a dark halo on a
   /// country with teachers.
   TextStyle mapName(double size, FontWeight weight,
           {required bool onActive, double letterSpacing = 0.2}) =>

@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import mapshaper from 'mapshaper';
-import { encodeArc } from './regions.mjs';
 
 export const WATER = {
   lakes: 'ne_50m_lakes',
@@ -38,4 +37,22 @@ export async function buildWater({ srcDir, outFile, project, log, clip }) {
   const json = JSON.stringify({ version: 1, q, lakes, rivers });
   fs.writeFileSync(outFile, json);
   log(`\nWater: ${lakes.length} lake outlines, ${rivers.length} river lines, ${(json.length / 1024).toFixed(0)} KB`);
+}
+
+/**
+ * One line as integers in units of 1/q map units: the first point absolute, the rest as
+ * deltas (repeated points dropped, the last kept).
+ */
+export function encodeArc(arc, project, q) {
+  const out = [];
+  let px = 0;
+  let py = 0;
+  arc.forEach(([lon, lat], i) => {
+    const [x, y] = project(lon, lat).map((v) => Math.round(v * q));
+    if (i > 0 && x === px && y === py && i < arc.length - 1) return;
+    out.push(i === 0 ? x : x - px, i === 0 ? y : y - py);
+    px = x;
+    py = y;
+  });
+  return out;
 }
