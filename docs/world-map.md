@@ -1,14 +1,16 @@
 # World map
 
 An illustrated, interactive map of where the ISP teacher movement is active, drawn by
-the app itself (no Google Maps, no tiles, no network map provider). Route `/world-map`,
-entry card on the home screen under Documents. Branch `feature/world-map`.
+the app itself (no Google Maps, no network map provider: its shapes and raster tiles are
+bundled). Route `/world-map`, entry card on the home screen under Documents. Merged into
+`main`; the natural look ([Map styles](#map-styles-natural-look)) is on `feature/map-style`.
 
 **Status: design approved, built and tested on the emulators; not deployed.** How to
 deploy: [`docs/deploy-world-map.md`](deploy-world-map.md). What is still open before real
 users get it: [Before release](#before-release).
 
 Contents: [Map design spec (final)](#map-design-spec-final) ·
+[Map styles (natural look)](#map-styles-natural-look) ·
 [How it is built](#how-it-is-built) · [Data model](#data-model) ·
 [Privacy rules](#privacy-rules-enforced-only-on-the-server) ·
 [How "online now" works](#how-online-now-works) ·
@@ -34,8 +36,10 @@ test checks it).
   two share a shade.
 - **Every** country **with** teachers: `#2F5596`, whatever the number (the number is on its
   bubble). It stands out from the land at 2.5–3.2:1.
-- Selected country: white 2.2 pt outline over a dark halo (5 pt); every other country fades
-  to 60%.
+- Selected country: lifted 1.5 pt over its own soft shadow (blur 5 pt), a soft white glow
+  around it, a white 2.2 pt outline over a dark halo (5 pt); all other land fades to 60%.
+- The land is "lifted" off the sea like a printed atlas: a very soft shadow along every
+  coastline (`#0F1932` 22%, blur 1.6 pt, offset 0.5, 1.1 pt), in every style.
 - Online now: a pulsing ring `#22C55E`; as text on white, green is `#15803D` (5.0:1).
 - Chrome (summary chip, legend, sheet): white, text `#1B2433`, numbers `#2F5596`.
 - Fonts (bundled, SIL Open Font License, no package; both licences on the app's licences
@@ -43,6 +47,68 @@ test checks it).
   names, which are Montserrat (`assets/fonts/montserrat/`).
 - Legend: Ocean, No ISP teachers, ISP teachers, Online now, push pin "City with ISP
   teachers", and ⓘ ("Illustrative map — borders are not authoritative").
+
+### Map styles (natural look)
+
+Three styles over the same shapes, from Natural Earth 1:50m rasters (public domain), plus
+the original flat one. In **debug builds** the map screen's app bar has a layers button
+(⧉) to switch between them; release builds always use `MapStyle.standard` (today
+**Relief + ocean**). `lib/models/map_style.dart`.
+
+| Style | Land | Sea |
+|---|---|---|
+| Clear sky (flat) | the flat colours above | flat `#D6E6F5` |
+| Relief | Clear sky colours, shaded relief through them (softLight, contrast 2, easing off from 2× zoom to 45% by 16×, where the 1:50m relief is only blur) | flat |
+| Relief + ocean | as Relief | darker where deep: Ocean Bottom depth as `#4F79B0` at up to 55% over `#D6E6F5` (lighter near coasts and on shelves) |
+| Physical | Natural Earth II colours (greens, browns, deserts, snow, with relief) inside our own coastlines; countries only as thin white borders, no flat fills; ISP countries a soft blue tint (`#3D74D6` 30%) and a 1.4 pt `#2F5596` outline; names dark everywhere | as Relief + ocean |
+
+Bubbles, pins, names, region lines, the legend (it follows the style) and every privacy
+rule are the same in all styles.
+
+**Tiles** (`assets/map/tiles/`, built by `scripts/map/build_raster_tiles.mjs`): the rasters
+reprojected to the map's Miller projection and cut into 512 px WebP tiles at 0.5, 1 and 2
+pixels per map unit (ocean depth only to 1: it is smooth). Tiles that add nothing (flat
+relief, no depth, no land) are left out. 2.6 MB in all: relief 0.87, ocean 0.63, physical
+1.14 MB (+ 14 KB `facts.json`). `MapTiles` (`lib/services/map_tiles.dart`) loads level 0
+of the layers in use (the whole world, 8 tiles each) and, for what is on screen, the
+coarsest finer level that is still sharp (≥ 70% of the device pixels); coarser tiles
+stay drawn under finer ones while they load; at most 48 finer tiles are kept (least
+recently seen dropped).
+
+**Alive, never distracting** (all off with "reduce motion", except the haptics):
+- opening: the map settles from 0.82× into the world view (0.8 s, ease-out); then the
+  bubbles drop in;
+- flights: scale eased on a log scale; between far places the zoom dips half-way so both
+  ends stay in view (up to +0.5 s);
+- city pins pop in with a small bounce when they appear, with a light selection tick;
+- light haptics on selecting a country, a bubble or a pin, and on the Explore buttons;
+- **Explore** (bottom right, when nothing is selected): flies through the countries with
+  teachers, west to east; a card shows the country, its teachers as published (the same
+  rules as the sheet: "Fewer than 3", no online number for restricted countries),
+  previous / next; it moves on every 5 s until the last country. Touching the map ends
+  it (the country stays selected and its sheet opens); × ends it and flies back;
+- **Did you know?** in the country sheet, under the name: capital and population from
+  Natural Earth (`assets/map/facts.json`, `scripts/map/build_country_facts.mjs`), never
+  teacher data. Where the capital is contested (Israel, Palestine) or a territory has none
+  flagged, only the population; where Natural Earth flags the seat of government, the
+  official capital (Tanzania, Benin, Sri Lanka; `CAPITAL` in the script).
+
+**Smoothness** (benchmark, `MAP_STYLES` picks styles; measured on the iPhone 17 Pro
+Simulator, debug build, so only the comparison between styles means much: the real check
+is still on a phone, see [Performance check](#performance-check-on-the-iphone)). Raster
+time per frame, average / 90th percentile, and frames over 16.7 ms:
+
+| | Flat | Relief | Relief + ocean | Physical |
+|---|---|---|---|---|
+| world: pan | 6.3 / 8.0 ms, 0% | 5.5 / 6.0, 0% | 5.3 / 5.9, 0% | 3.6 / 4.1, 0% |
+| world: pinch | 7.0 / 9.5, 0.8% | 5.6 / 6.4, 0% | 4.9 / 6.1, 0% | 4.4 / 5.6, 0% |
+| fly to Romania | 9.5 / 10.7, 6.1% | 8.8 / 10.2, 6.1% | 7.7 / 8.9, 0.8% | 10.8 / 15.1, 0.8% |
+| Europe: pan | 7.4 / 9.0, 0% | 7.2 / 8.6, 0% | 7.3 / 8.6, 0% | 10.4 / 14.7, 0.4% |
+| Europe: pinch | 8.6 / 12.1, 0.5% | 8.8 / 11.2, 2.7% | 8.6 / 10.6, 0.8% | 10.7 / 15.1, 0.5% |
+| Explore (3 long flights) | 6.7 / 9.0, 0% | 6.7 / 9.0, 1.6% | 6.4 / 9.9, 1.4% | 6.5 / 11.0, 0% |
+
+The natural styles cost about the same as flat; Physical is the heaviest zoomed in (its
+tiles are clipped to the coastlines), still under 16.7 ms at the 90th percentile.
 
 ### A. Borders
 
@@ -102,8 +168,8 @@ test checks it).
 ### C. Bubbles and city pins
 
 1. **Country bubble** (zoomed out): white circle, soft shadow, the number in `#1B2433`,
-   green ring if someone is online; drops in when the map opens and the ring pulses, both
-   off with the phone's "reduce motion". Bubbles closer than 44 pt merge into a cluster
+   green ring if someone is online; drops in (with a small overshoot) once the opening has
+   settled, and the ring pulses, both off with the phone's "reduce motion". Bubbles closer than 44 pt merge into a cluster
    showing the sum (a "fewer than 3" country counts as 1 and adds "+": "6+" = at least 6);
    tapping a cluster zooms until it comes apart. A country's bubble goes once its city pins
    show; the selected country has none (the sheet shows its number). Bubbles are drawn
@@ -112,7 +178,7 @@ test checks it).
    any zoom, the needle's tip exactly on the city, a white pill with the name and number
    next to the head. From 3.5× the world view (the selected country's from 1.5×). Touch
    area 44×44 around the whole pin; a tap selects the country and highlights the city in
-   the sheet. A pill that would cover a country name flips to the other side of its pin,
+   the sheet. Pins pop in with a small bounce when they appear. A pill that would cover a country name flips to the other side of its pin,
    or hides (the pin stays).
 3. A pin for **every city with at least 1 teacher** the server published
    (`minCityCount` 1, see [Privacy rules](#privacy-rules-enforced-only-on-the-server)).
@@ -135,13 +201,17 @@ Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are ordinary land:
 - **Opening view**: always the whole world, the full map fitted to and centred on the
   screen (`MapCamera.world`), whatever the numbers (also with teachers in only one country,
   or none). The giant-country names (B.2) and the bubbles (C.1) show there; pins come with
-  zooming in (C.2). Until the user moves the map or selects something, it is fitted again
-  when the screen size changes; closing a selection flies back to where the user was.
+  zooming in (C.2). It settles in from slightly zoomed out (see
+  [Map styles](#map-styles-natural-look)). Until the user moves the map or selects
+  something, it is fitted again when the screen size changes; closing a selection flies
+  back to where the user was.
 - Summary chip at the top: "ISP teachers in N countries · M online now" (restricted
   countries count as countries but add nothing to "online").
 - Notes when the numbers are not live: "You're offline…" (no connection at all), "Map
   numbers aren't available right now" (connection, but refused or down); never claims
   "no teachers" when the numbers simply couldn't be loaded.
+- Explore button and tour card, and "Did you know?" under the country's name: see
+  [Map styles](#map-styles-natural-look).
 - Country sheet: name, two big numbers (teachers, online now), city rows (52 pt, tap = fly
   to the city) and "Other cities"; for a sensitive country only the total ("Fewer than 3"
   below 3) and "To protect teachers, only the total is shown for this country."
@@ -153,7 +223,9 @@ Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are ordinary land:
 |---|---|
 | Screen, sheet, search | `lib/screens/world_map_screen.dart`, `lib/widgets/country_stats_sheet.dart`, `country_search_sheet.dart` |
 | Map (pan, zoom, taps, flights) | `lib/widgets/world_map_view.dart`, camera maths `lib/services/map_camera.dart` |
-| Land, borders, region lines | `lib/widgets/world_map_painter.dart` |
+| Land, borders, region lines, styles | `lib/widgets/world_map_painter.dart`, `lib/models/map_style.dart` |
+| Raster tiles (relief, ocean, physical) | `lib/services/map_tiles.dart`, `assets/map/tiles/` |
+| Capital and population | `lib/models/country_facts.dart`, `assets/map/facts.json` |
 | Bubbles, pins, names (and their placement) | `lib/widgets/world_map_overlay.dart`, `push_pin.dart`, `lib/services/map_labels.dart` |
 | Theme | `lib/widgets/world_map_palette.dart` |
 | Assets → shapes (background isolate) | `lib/services/map_asset_loader.dart`, model `lib/models/map_geometry.dart` |
@@ -269,6 +341,18 @@ none inside disputed areas. `places.json` changes with the cities, so a rebuild 
 changes cities needs the functions redeployed with the new app build. `scripts/map/source/`
 and `node_modules/` are gitignored.
 
+Raster tiles and country facts (independent of the above; no GDAL: macOS `sips` decodes
+the TIFFs, `cwebp` from libwebp encodes the tiles, ~1 min):
+
+```bash
+cd scripts/map/source && mkdir -p raster && cd raster
+for f in SR_50M OB_50M NE2_50M_SR_W; do
+  curl -sSLO "https://naciscdn.org/naturalearth/50m/raster/$f.zip" && unzip -o -q $f.zip -d $f
+done
+cd ../.. && node build_raster_tiles.mjs   # all layers, or one: relief | ocean | physical
+node build_country_facts.mjs              # assets/map/facts.json (needs the sources above)
+```
+
 ## Reviewing it in emulator mode
 
 `lib/services/emulators.dart`, **debug builds only** (`kDebugMode` is a compile-time
@@ -319,7 +403,7 @@ The emulator suite uses `demo-ispapp` (it cannot touch the real project) and cov
 city published by default and a raised threshold folding cities, sensitive countries through
 the real `config/mapPrivacy` trigger, a country marked sensitive while someone comes online,
 one user on two devices, out-of-order events, the nightly reconcile fixing a broken counter,
-and both sets of security rules. At the last run all passed: analyze clean, 101 app tests,
+and both sets of security rules. At the last run all passed: analyze clean, 116 app tests,
 29 function tests, 8 emulator tests.
 
 ## Before release

@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_app/models/country_facts.dart';
+import 'package:my_app/models/map_style.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/map_camera.dart';
@@ -16,6 +20,7 @@ import 'map_test_helpers.dart';
 
 void main() {
   final g = loadTestGeometry();
+  final facts = CountryFacts.decode(File('assets/map/facts.json').readAsStringSync());
 
   Future<void> pumpMap(WidgetTester tester, {bool motion = false}) async {
     if (!motion) noMotion(tester);
@@ -25,6 +30,8 @@ void main() {
       overrides: [
         mapGeometryProvider.overrideWith((ref) async => g),
         mapStatsRepositoryProvider.overrideWithValue(const SampleMapStatsRepository()),
+        // read from disk at once (the bundle would answer at an unknown time)
+        mapFactsProvider.overrideWith((ref) async => facts),
       ],
       child: const MaterialApp(home: WorldMapScreen()),
     ));
@@ -242,6 +249,121 @@ void main() {
     noMotion(tester);
     expect(await open(), (1.0, false));
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Explore: flies through the ISP countries west to east; touching the map ends it',
+      (tester) async {
+    await pumpMap(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    await tester.tap(find.text('Explore'));
+    await tester.pumpAndSettle();
+    final stops = container.read(mapTourProvider)!.stops;
+    expect(stops.toSet(), SampleStats.codes.toSet());
+    final xs = [for (final c in stops) g.countries[c]!.label.dx];
+    expect(xs, orderedEquals([...xs]..sort()), reason: 'west to east');
+    expect(find.text('Exploring · 1 of ${stops.length}'), findsOneWidget);
+    expect(container.read(mapSelectionProvider).country, stops.first);
+    expect(find.byType(CountryStatsSheet), findsNothing, reason: 'the card, not the sheet');
+    expect(find.text('Explore'), findsNothing);
+
+    await tester.tap(find.byTooltip('Next country'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exploring · 2 of ${stops.length}'), findsOneWidget);
+    expect(container.read(mapSelectionProvider).country, stops[1]);
+    await tester.tap(find.byTooltip('Previous country'));
+    await tester.pumpAndSettle();
+    expect(container.read(mapSelectionProvider).country, stops.first);
+
+    // it moves on by itself
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(container.read(mapSelectionProvider).country, stops[1]);
+
+    // a touch on the map ends it; the country stays selected, its sheet opens
+    final body = tester.getRect(find.byType(InteractiveViewer));
+    final gesture = await tester.startGesture(body.topCenter + const Offset(0, 60));
+    await tester.pump();
+    expect(container.read(mapTourProvider), isNull);
+    await gesture.moveBy(const Offset(40, 0));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(container.read(mapSelectionProvider).country, stops[1]);
+    expect(find.byType(CountryStatsSheet), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(container.read(mapSelectionProvider).country, stops[1], reason: 'no more steps');
+  });
+
+  testWidgets('Explore: closing the card ends the tour and goes back to the world',
+      (tester) async {
+    await pumpMap(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    final body = tester.getSize(find.byType(InteractiveViewer));
+    await tester.tap(find.text('Explore'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('End the tour'));
+    await tester.pumpAndSettle();
+    expect(container.read(mapTourProvider), isNull);
+    expect(container.read(mapSelectionProvider).country, isNull);
+    expect(camera(tester).storage, MapCamera.world(body, g.size).storage);
+  });
+
+  testWidgets('the sheet says something about the country itself (Natural Earth)',
+      (tester) async {
+    await pumpMap(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    container.read(mapSelectionProvider.notifier).selectCountry('RO');
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('Its capital is Bucharest, and about 19.4 million people live there',
+            findRichText: true),
+        findsOneWidget);
+    expect(find.textContaining('Did you know?', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('city pins pop in when they appear (and a light tick)', (tester) async {
+    await pumpMap(tester);
+    final haptics = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
+        (call) async {
+      if (call.method == 'HapticFeedback.vibrate') haptics.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final o = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((c) => c.painter)
+        .whereType<WorldMapOverlayPainter>()
+        .single
+        .overlay;
+    expect(o.poppingPins, isEmpty, reason: 'no pins at the world view');
+    await lookAt(tester, 'RO'); // close enough for city pins
+    expect(o.poppingPins, isNotEmpty);
+    expect(o.poppingPins, containsAll(o.cityPins.where((c) => c.code == 'RO').map((c) => c.city.id)));
+    // (with "reduce motion" no tick; this test runs with it on)
+    expect(haptics, isEmpty);
+  });
+
+  testWidgets('the style switch (debug builds): every style draws, the legend follows',
+      (tester) async {
+    await pumpMap(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorldMapScreen)));
+    expect(container.read(mapStyleProvider), MapStyle.standard);
+    for (final style in MapStyle.values) {
+      await tester.tap(find.byIcon(Icons.layers_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(style.label).last);
+      await tester.pumpAndSettle();
+      expect(container.read(mapStyleProvider), style);
+      final painter = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((c) => c.painter)
+          .whereType<WorldMapPainter>()
+          .single;
+      expect(painter.style, style);
+      expect(painter.tiles == null, style == MapStyle.flat);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('tap a country → sheet with totals, cities; close → gone', (tester) async {

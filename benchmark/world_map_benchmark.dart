@@ -6,6 +6,8 @@
 //
 // Results are printed as lines starting with "MAPBENCH". With
 // --dart-define=MAP_BENCH_AUTO=false it only opens the map (for looking at it).
+// Every map style is measured in turn (MapStyle.values); --dart-define=MAP_STYLES=flat,physical
+// measures only those.
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -14,11 +16,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:my_app/models/map_style.dart';
 import 'package:my_app/providers/world_map_providers.dart';
 import 'package:my_app/screens/world_map_screen.dart';
 import 'package:my_app/services/map_stats_repository.dart';
 
 const _auto = bool.fromEnvironment('MAP_BENCH_AUTO', defaultValue: true);
+const _styles = String.fromEnvironment('MAP_STYLES');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -90,45 +94,70 @@ class _Bench {
     await _idle();
     await _open('warm (shapes already cached)');
 
+    final styles = _styles.isEmpty
+        ? MapStyle.values
+        : [for (final n in _styles.split(',')) MapStyle.values.byName(n.trim())];
+    for (final style in styles) {
+      c.read(mapStyleProvider.notifier).set(style);
+      _log('— style: ${style.label}');
+      await _idle(); // its tiles load
+      await _styleRun(style.name);
+    }
+    _log('done');
+  }
+
+  Future<void> _styleRun(String style) async {
+    Future<void> measure(String label, Future<void> Function() body) =>
+        _measure('[$style] $label', body);
     final size = view.physicalSize / view.devicePixelRatio;
     final mid = Offset(size.width / 2, size.height * 0.45);
 
-    await _measure('world: pan', () async {
+    await measure('world: pan', () async {
       for (var i = 0; i < 3; i++) {
         await _drag(mid + const Offset(120, 0), mid - const Offset(120, 0), 40);
         await _drag(mid - const Offset(120, 0), mid + const Offset(120, 0), 40);
       }
     });
-    await _measure('world: pinch zoom in/out', () async {
+    await measure('world: pinch zoom in/out', () async {
       for (var i = 0; i < 2; i++) {
         await _pinch(mid, 40, 140, 45);
         await _pinch(mid, 140, 40, 45);
       }
     });
-    await _measure('fly to Romania (tap → 400 ms animation)', () async {
+    await measure('fly to Romania (tap → 400 ms animation)', () async {
       c.read(mapSelectionProvider.notifier).selectCountry('RO');
       await Future<void>.delayed(const Duration(milliseconds: 700));
     });
     // Romania is now framed above the sheet (detail outlines); stay in the
     // upper, uncovered part of the screen
     final upper = Offset(size.width / 2, size.height * 0.28);
-    await _measure('Europe: pan', () async {
+    await measure('Europe: pan', () async {
       for (var i = 0; i < 3; i++) {
         await _drag(upper + const Offset(110, 0), upper - const Offset(110, 30), 40);
         await _drag(upper - const Offset(110, 30), upper + const Offset(110, 0), 40);
       }
     });
-    await _measure('Europe: pinch zoom in/out', () async {
+    await measure('Europe: pinch zoom in/out', () async {
       for (var i = 0; i < 2; i++) {
         await _pinch(upper, 40, 120, 45);
         await _pinch(upper, 120, 40, 45);
       }
     });
-    await _measure('fly back (close)', () async {
+    await measure('fly back (close)', () async {
       c.read(mapSelectionProvider.notifier).clear();
       await Future<void>.delayed(const Duration(milliseconds: 700));
     });
-    _log('done');
+    await measure('Explore: 3 long flights (arcs)', () async {
+      final tour = c.read(mapTourProvider.notifier);
+      tour.start(['MN', 'KH', 'RO', 'NP']);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      for (var i = 0; i < 2; i++) {
+        tour.next();
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      }
+      tour.stop(clear: true);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+    });
   }
 
   Future<void> _idle() async {

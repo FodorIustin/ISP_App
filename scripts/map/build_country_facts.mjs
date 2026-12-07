@@ -67,11 +67,11 @@ for (const code of [...Object.keys(facts)].sort()) {
     ? [CAPITAL[code]].filter(Boolean)
     : f.capitals.sort((a, b) => b.pop - a.pop).map((c) => c.name);
   out[code] = {
-    ...(capitals.length ? { capital: capitals.join(', ') } : {}),
+    ...(capitals.length ? { capitals } : {}),
     ...(f.population > 0 ? { population: f.population, year: f.year } : {}),
   };
 }
-const missing = [...codes].filter((c) => !out[c]?.capital);
+const missing = [...codes].filter((c) => !out[c]?.capitals);
 fs.writeFileSync(path.join(ROOT, 'assets/map/facts.json'), JSON.stringify({ version: 1, countries: out }));
 console.log(`facts: ${Object.keys(out).length} countries; no capital: ${missing.join(' ') || 'none'}`);
 for (const c of ['RO', 'BG', 'ZA', 'BO', 'NL', 'MN', 'GL', 'HK', 'SS', 'PS', 'GB', 'DK', 'US', 'IL', 'JP', 'NL', 'TZ', 'LK', 'BJ']) console.log(c, JSON.stringify(out[c]));

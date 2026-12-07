@@ -254,15 +254,17 @@ class WorldMapPainter extends CustomPainter {
       }
     }
     // the mountains through the colours; neutral (no change) over flat land and water,
-    // so no clip is needed
-    if (style.showsRelief) {
+    // so no clip is needed. All tiles in one layer blended once (softLight reads what is
+    // under it: one read for the layer, not one per tile).
+    if (style.showsRelief && (tiles?.has(MapLayer.relief) ?? false)) {
+      canvas.saveLayer(null, Paint()..blendMode = BlendMode.softLight);
       _drawLayer(
           canvas,
           MapLayer.relief,
           Paint()
             ..filterQuality = FilterQuality.medium
-            ..blendMode = BlendMode.softLight
             ..colorFilter = _reliefFilter);
+      canvas.restore();
     }
     stroke
       ..color = palette.border

@@ -17,10 +17,7 @@ class CountryFacts {
     return {
       for (final e in countries.entries)
         e.key: CountryFacts(
-          capitals: [
-            for (final c in ((e.value['capital'] as String?) ?? '').split(', '))
-              if (c.isNotEmpty) c,
-          ],
+          capitals: [for (final c in (e.value['capitals'] as List?) ?? const []) '$c'],
           population: (e.value['population'] as num?)?.toInt(),
           year: (e.value['year'] as num?)?.toInt(),
         ),
@@ -44,13 +41,13 @@ class CountryFacts {
     return '$capital, and $people$when.';
   }
 
-  /// 19356544 → "19.4 million"; 56225 → "56,200"; 812 → "800".
+  /// 19356544 → "19.4 million"; 56225 → "56,200"; 812 → "812".
   static String _people(int n) {
     if (n >= 1e9) return '${_one(n / 1e9)} billion';
     if (n >= 1e6) return '${_one(n / 1e6)} million';
     // three significant figures, with thousands separators
     final digits = n.toString().length;
-    final unit = digits > 3 ? _pow10(digits - 3) : (n >= 100 ? 100 : 10);
+    final unit = digits > 3 ? _pow10(digits - 3) : 1;
     final rounded = ((n / unit).round() * unit).toString();
     return rounded.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
   }

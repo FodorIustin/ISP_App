@@ -77,8 +77,8 @@ class WorldMapPalette {
   double get selectedGlowBlur => 4;
 
   /// Physical style: countries with teachers get a soft blue tint and an outline.
-  Color get physicalActiveTint => const Color(0x5C2F5596);
-  Color get physicalActiveOutline => const Color(0xD92F5596);
+  Color get physicalActiveTint => const Color(0x4D3D74D6);
+  Color get physicalActiveOutline => const Color(0xE62F5596);
   double get physicalActiveWidth => 1.4;
 
   /// Physical style: legend swatch for land without teachers.
