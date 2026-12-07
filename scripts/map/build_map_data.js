@@ -20,6 +20,7 @@ import mapshaper from 'mapshaper';
 import { geoMillerRaw } from 'd3-geo-projection';
 import { WATER, buildWater } from './water.mjs';
 import { polylabel } from './polylabel.mjs';
+import { buildCountryList, countryListDart, NOT_LISTED } from './country_list.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -359,12 +360,6 @@ async function buildCities(a3ToCode, codes, greyGeo) {
 }
 
 // ── Registration list comparison ──────────────────────────────────────────────
-function registrationCountries() {
-  const dart = fs.readFileSync(path.join(ROOT, 'lib/screens/register_profile_screen.dart'), 'utf8');
-  const block = /_countries = \[([\s\S]*?)\];/.exec(dart)?.[1] ?? '';
-  return [...block.matchAll(/\(\s*'[^']*',\s*'([^']+)'\s*\)/g)].map((m) => m[1]);
-}
-
 // ── Main ──────────────────────────────────────────────────────────────────────
 async function main() {
   for (const name of Object.values(SOURCES)) {
@@ -374,6 +369,7 @@ async function main() {
   log(`Projection: Miller, ${WIDTH} × ${r1(HEIGHT)} units, latitudes ${LAT_MIN}..${LAT_MAX}`);
 
   const outputs = {};
+  const nameProps = {}; // code → Natural Earth properties (names), for the country list
   let worldCodes = null;
   let meta = null;
   let greyForCities = null;
@@ -407,6 +403,7 @@ async function main() {
       if (level === 'detail') {
         // metadata from the detail level (most precise), stored once in world.json
         meta ??= {};
+        nameProps[code] = props;
         meta[code] = {
           name: props.NAME_EN || props.NAME,
           names: translatedNames(props),
@@ -469,13 +466,18 @@ async function main() {
   const { cities, counts, unmatched, removed, keptInGrey } = await buildCities(a3ToCode, codeSet, greyForCities);
   fs.writeFileSync(path.join(OUT, 'cities.json'), JSON.stringify({ version: 1, cities }));
 
+  // the app's one country list and the name aliases (scripts/map/country_list.mjs)
+  const countryList = buildCountryList(worldCodes, nameProps);
+  fs.writeFileSync(path.join(ROOT, 'lib/data/countries.g.dart'), countryListDart(countryList));
+
   // For the Cloud Functions (functions/map/): which country codes and city ids exist,
-  // and English name → code, so the server can check what users wrote on their own
-  // document and count users whose countryCode is not filled in yet.
+  // and English name → code (the same aliases as the app), so the server can check what
+  // users wrote on their own document and count users whose countryCode is not filled in
+  // yet. scripts/backfill-country-codes.js uses the same names.
   const places = {
     version: 1,
     countries: Object.fromEntries(worldCodes.map((code) => [code, (cities[code] ?? []).map((c) => c.id)])),
-    names: Object.fromEntries(worldCodes.map((code) => [meta[code].name.toLowerCase(), code])),
+    names: countryList.aliases,
   };
   fs.writeFileSync(path.join(ROOT, 'functions/map/places.json'), JSON.stringify(places));
 
@@ -516,25 +518,10 @@ async function main() {
     if (!keptInGrey.some((s) => s.includes(label.split(' ')[0]))) throw new Error(`exception ${label} (${id}) not found`);
   }
 
-  log('\nRegistration list vs map (lib/screens/register_profile_screen.dart):');
-  const byName = new Map();
-  for (const code of worldCodes) {
-    const m = meta[code];
-    byName.set(m.name.toLowerCase(), code);
-  }
-  for (const f of countriesSrc.features) {
-    const p = f.properties;
-    const code = p.ADM0_A3 === 'KOS' ? 'XK' : p.ISO_A2_EH;
-    if (!codeSet.has(code)) continue;
-    for (const n of [p.NAME, p.NAME_LONG, p.ADMIN, p.NAME_EN, p.FORMAL_EN]) {
-      if (n && !byName.has(n.toLowerCase())) byName.set(n.toLowerCase(), `${code} (as "${n}")`);
-    }
-  }
-  for (const name of registrationCountries()) {
-    const exact = worldCodes.find((c) => meta[c].name === name);
-    if (exact) log(`  ok        ${name} → ${exact}`);
-    else log(`  MISMATCH  ${name} → ${byName.get(name.toLowerCase()) ?? 'no match'} (map name differs)`);
-  }
+  log(`\nCountry list (lib/data/countries.g.dart): ${countryList.list.length} countries, ${Object.keys(countryList.aliases).length} names → code`);
+  for (const [code, why] of Object.entries(NOT_LISTED)) log(`  not listed: ${code} (${why})`);
+  const renamed = countryList.list.filter(([code, name]) => name !== meta[code].name);
+  log(`  named differently from the map's English name: ${renamed.map(([c, n]) => `${c} ${n} (${meta[c].name})`).join(', ')}`);
 }
 
 main().catch((e) => {

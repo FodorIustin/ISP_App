@@ -3,29 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/chat_service.dart';
-
-String getCountryFlag(String country) {
-  const flags = {
-    'Albania': '🇦🇱',
-    'Armenia': '🇦🇲',
-    'Austria': '🇦🇹',
-    'Belgium': '🇧🇪',
-    'Bulgaria': '🇧🇬',
-    'Czech Republic': '🇨🇿',
-    'Greece': '🇬🇷',
-    'Hungary': '🇭🇺',
-    'Moldova': '🇲🇩',
-    'Netherlands': '🇳🇱',
-    'North Macedonia': '🇲🇰',
-    'Poland': '🇵🇱',
-    'Portugal': '🇵🇹',
-    'Romania': '🇷🇴',
-    'Spain': '🇪🇸',
-    'Ukraine': '🇺🇦',
-    'Russia': '🇷🇺',
-  };
-  return flags[country] ?? '🌍';
-}
+import '../services/country_codes.dart';
 
 class ConversationsScreen extends StatelessWidget {
   const ConversationsScreen({super.key});
@@ -182,7 +160,7 @@ class _ConversationTile extends StatelessWidget {
     }
     if (type == 'country') {
       final country = conversation['country'] as String? ?? '';
-      final flag = getCountryFlag(country);
+      final flag = countryFlag(country);
       return Container(
         width: 46,
         height: 46,

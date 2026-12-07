@@ -11,6 +11,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/app_user.dart';
+import 'country_codes.dart';
 
 class UserService {
   final _db = FirebaseFirestore.instance;
@@ -26,33 +27,43 @@ class UserService {
   }
 
   Stream<List<Map<String, dynamic>>> getCountryLeaderboard() {
-    return _db.collection('users').snapshots().map((snap) {
-      final Map<String, int> countryPoints = {};
-      final Map<String, int> countryMembers = {};
-
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final country = data['country'] as String? ?? 'Unknown';
-        final points = (data['points'] as num?)?.toInt() ?? 0;
-        countryPoints[country] = (countryPoints[country] ?? 0) + points;
-        countryMembers[country] = (countryMembers[country] ?? 0) + 1;
-      }
-
-      final leaderboard = countryPoints.entries
-          .map((e) => {
-                'country': e.key,
-                'points': e.value,
-                'members': countryMembers[e.key] ?? 0,
-              })
-          .toList();
-
-      leaderboard.sort(
-        (a, b) => (b['points'] as int).compareTo(a['points'] as int),
-      );
-
-      return leaderboard;
-    });
+    return _db
+        .collection('users')
+        .snapshots()
+        .map((snap) => countryLeaderboard(snap.docs.map((d) => d.data())));
   }
+
+  /// Points and members per country from user documents, best first. One row per
+  /// country whatever name it was stored under ("Czech Republic" and "Czechia" are one
+  /// row, Czechia).
+  static List<Map<String, dynamic>> countryLeaderboard(Iterable<Map<String, dynamic>> users) {
+    final Map<String, int> countryPoints = {};
+    final Map<String, int> countryMembers = {};
+
+    for (final data in users) {
+      // one row per country, whatever name it was stored under ("Czech Republic" and
+      // "Czechia" are both Czechia)
+      final country = displayCountryName(data['country'] as String? ?? 'Unknown');
+      final points = (data['points'] as num?)?.toInt() ?? 0;
+      countryPoints[country] = (countryPoints[country] ?? 0) + points;
+      countryMembers[country] = (countryMembers[country] ?? 0) + 1;
+    }
+
+    final leaderboard = countryPoints.entries
+        .map((e) => {
+              'country': e.key,
+              'points': e.value,
+              'members': countryMembers[e.key] ?? 0,
+            })
+        .toList();
+
+    leaderboard.sort(
+      (a, b) => (b['points'] as int).compareTo(a['points'] as int),
+    );
+
+    return leaderboard;
+  }
+
 
   Stream<List<AppUser>> getOnlineUsers() {
     return _db.collection('users').snapshots().map((snap) {

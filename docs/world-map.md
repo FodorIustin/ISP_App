@@ -10,7 +10,7 @@ deploy: [`docs/deploy-world-map.md`](deploy-world-map.md). What is still open be
 users get it: [Before release](#before-release).
 
 Contents: [Map design spec (final)](#map-design-spec-final) ·
-[How it is built](#how-it-is-built) · [Data model](#data-model) ·
+[How it is built](#how-it-is-built) · [Data model](#data-model) · [Countries](#countries) ·
 [Privacy rules](#privacy-rules-enforced-only-on-the-server) ·
 [How "online now" works](#how-online-now-works) ·
 [Regenerating the map assets](#regenerating-the-map-assets) ·
@@ -181,6 +181,7 @@ Northern Cyprus, Abkhazia, South Ossetia, Somaliland…) are ordinary land:
 | Land shadow and glow (cached images) | `lib/widgets/map_effects.dart` |
 | Bubbles, pins, names (and their placement) | `lib/widgets/world_map_overlay.dart`, `push_pin.dart`, `lib/services/map_labels.dart` |
 | Theme | `lib/widgets/world_map_palette.dart` |
+| Countries (list, aliases, flags, chat ids; picker) | `lib/services/country_codes.dart`, `lib/data/countries.g.dart` (generated), `lib/widgets/country_picker.dart` |
 | Assets → shapes (background isolate) | `lib/services/map_asset_loader.dart`, model `lib/models/map_geometry.dart` |
 | Live numbers | `lib/services/firestore_map_stats_repository.dart`, `lib/providers/world_map_providers.dart` |
 | Presence (sign-in → RTDB) | `lib/services/realtime_presence_service.dart`, started in `MainShell` |
@@ -203,9 +204,50 @@ shadow and glow come from `MapEffects` as ready images.
 
 Rules: `firestore.rules` (the `config/*` wildcard excludes `mapPrivacy`; Firestore has no
 "deny" that beats an "allow"), `database.rules.json` (only `/status/{uid}`, by its owner).
-Registration and profile edit write `countryCode` and `cityId` (`lib/widgets/city_picker.dart`;
-changing the country resets the city). Existing users get `countryCode` from the backfill
+Registration and profile edit write `country`, `countryCode` and `cityId`
+(`lib/widgets/country_picker.dart`, `city_picker.dart`; changing the country resets the
+city). Existing users get `countryCode` from the backfill
 (`scripts/backfill-country-codes.js`, part of the deploy plan; not run yet).
+
+## Countries
+
+One country list for the whole app (`lib/services/country_codes.dart`), generated from the
+map's own data (`lib/data/countries.g.dart`, by the map build, `scripts/map/country_list.mjs`):
+
+- **235 countries**: every country on the map, ISO alpha-2 codes (Kosovo `XK`, Taiwan
+  `TW`), short English names: Natural Earth's short name ("Czechia", "Côte d'Ivoire",
+  "Timor-Leste"), its full name where the short one is abbreviated ("Dominican Republic",
+  "North Macedonia", "Solomon Islands"), and by hand "DR Congo", "United States", "Bosnia and
+  Herzegovina", "Vatican City", "Eswatini", "São Tomé and Príncipe". No disputed area is a
+  country; Western Sahara (`EH`), drawn only as a disputed area, is not offered. Flags are
+  the emoji of the code.
+- **Picker** (registration and profile edit, `lib/widgets/country_picker.dart`): a field
+  that opens a sheet with a search field at the top (case and accents ignored; any alias
+  matches, so "czech republic" finds Czechia), then **ISP countries** (the 25 countries of
+  the translation languages: Albania, Armenia, Austria, Belgium, Bulgaria, Cambodia,
+  Czechia, France, Germany, Greece, Hungary, Kyrgyzstan, Mongolia, Nepal, Netherlands,
+  North Macedonia, Poland, Portugal, Romania, Russia, Spain, Sri Lanka, Taiwan, Ukraine,
+  Vietnam), then **All countries** (all 235, ISP ones included), each sorted by name, flag
+  and name. The city picker then shows that country's cities. Saving writes `country`
+  (the list name) and `countryCode`.
+- **Aliases**: 512 names → code: the list names, Natural Earth's names (short, full,
+  formal), common other spellings (`EXTRA_ALIASES`: "Czech Republic", "USA", "Macedonia",
+  "Viet Nam"…), with and without accents. The app (`countryCodeForName`), the server's
+  name → code fallback for users without `countryCode` (`functions/map/places.json`
+  `names`, `logic.placeOf`) and `scripts/backfill-country-codes.js` all use this one table.
+- **Old names keep working.** Users of the first registration list (the 17 countries of the
+  Poland event) have names like "Czech Republic" stored:
+  - everywhere it is shown (profile, leaderboard, country page, chats, messages) it shows
+    as today's name, Czechia (`AppUser.country`; the stored string is
+    `AppUser.storedCountry`);
+  - profile edit pre-selects their country from `countryCode`, else from the stored name
+    through the aliases, and keeps the city; saving without choosing another country keeps
+    the stored name as it is (and fills in a missing `countryCode`); an unknown stored name
+    is shown as stored and kept;
+  - the leaderboard groups by today's name, so "Czech Republic" and "Czechia" are one row;
+  - country chat rooms keep their ids: a country of the first list uses the room named
+    after its old name (`country_czech_republic` for Czechia too); other countries
+    `country_<list name>` (`countryChatId`). No duplicate rooms after a rename.
 
 ## Privacy rules, enforced only on the server
 
@@ -282,9 +324,11 @@ cd ../.. && flutter test test/map # checks the assets still match the app
 
 What the build does: countries and disputed areas at 1:50m (two simplification levels,
 one shared topology, so borders line up); label point = pole of inaccessibility of the
-largest polygon (`polylabel.mjs`); short names (`SHORT_NAMES`); lakes and main rivers (`water.mjs`); cities ≥ 100,000 people or capitals, 15–80 per country,
-none inside disputed areas. `places.json` changes with the cities, so a rebuild that
-changes cities needs the functions redeployed with the new app build. `scripts/map/source/`
+largest polygon (`polylabel.mjs`); short names (`SHORT_NAMES`); the country list and its
+aliases (`country_list.mjs` → `lib/data/countries.g.dart` and `places.json` `names`); lakes
+and main rivers (`water.mjs`); cities ≥ 100,000 people or capitals, 15–80 per country,
+none inside disputed areas. `places.json` changes with the cities and the aliases, so a
+rebuild that changes them needs the functions redeployed with the new app build. `scripts/map/source/`
 and `node_modules/` are gitignored.
 
 ## Reviewing it in emulator mode
@@ -337,15 +381,16 @@ The emulator suite uses `demo-ispapp` (it cannot touch the real project) and cov
 city published by default and a raised threshold folding cities, sensitive countries through
 the real `config/mapPrivacy` trigger, a country marked sensitive while someone comes online,
 one user on two devices, out-of-order events, the nightly reconcile fixing a broken counter,
-and both sets of security rules. At the last run all passed: analyze clean, 111 app tests,
-29 function tests, 8 emulator tests.
+and both sets of security rules. At the last run all passed: analyze clean, 126 app tests,
+47 function tests; the 8 emulator tests passed when last run (before the country list).
 
 ## Before release
 
 Each must be done before real users get the map:
 
 - [ ] **Deploy** (functions, Firestore rules, RTDB rules, `config/mapPrivacy`, backfill):
-      [`docs/deploy-world-map.md`](deploy-world-map.md).
+      [`docs/deploy-world-map.md`](deploy-world-map.md). The functions must be deployed
+      with this `places.json` (its aliases) before the backfill runs.
 - [ ] **Speed on a real iPhone.** Never measured on a device (nor the final look on the
       Simulator). Steps and targets below.
 - [ ] **Presence on Android.** Untested (everything ran on iOS Simulators). On an Android

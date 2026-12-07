@@ -99,3 +99,21 @@ test('signature is stable whatever the key order', () => {
   assert.notEqual(L.signature({ a: 1 }), L.signature({ a: 2 }));
   assert.equal(L.signature(null), 'none');
 });
+
+test('places.json: the country aliases match the app (old and new names)', () => {
+  const real = require('../map/places.json');
+  for (const [name, code] of [
+    ['Czech Republic', 'CZ'], ['Czechia', 'CZ'], ['  czech republic ', 'CZ'],
+    ['North Macedonia', 'MK'], ['Macedonia', 'MK'], ['DR Congo', 'CD'],
+    ['Democratic Republic of the Congo', 'CD'], ['Kosovo', 'XK'], ['Taiwan', 'TW'],
+    ['United States', 'US'], ['USA', 'US'], ['Viet Nam', 'VN'], ['Cote d\'Ivoire', 'CI'],
+  ]) {
+    assert.equal(L.placeOf({ country: name }, real).countryCode, code, name);
+  }
+  // every name of the first registration list (Poland event)
+  for (const name of ['Albania', 'Armenia', 'Austria', 'Belgium', 'Bulgaria', 'Czech Republic',
+    'Greece', 'Hungary', 'Moldova', 'Netherlands', 'North Macedonia', 'Poland', 'Portugal',
+    'Romania', 'Spain', 'Ukraine', 'Russia']) {
+    assert.ok(L.placeOf({ country: name }, real).countryCode, name);
+  }
+});

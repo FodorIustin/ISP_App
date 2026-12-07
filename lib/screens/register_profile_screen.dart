@@ -11,6 +11,7 @@ import '../services/auth_service.dart';
 import '../services/country_codes.dart';
 import '../services/map_refresh_service.dart';
 import '../widgets/city_picker.dart';
+import '../widgets/country_picker.dart';
 
 class RegisterProfileScreen extends StatefulWidget {
   const RegisterProfileScreen({super.key});
@@ -22,30 +23,10 @@ class RegisterProfileScreen extends StatefulWidget {
 
 class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
   final _nameController = TextEditingController();
-  String? _country;
+  Country? _country;
   String? _cityId;
   String? _photoPath;
   bool _loading = false;
-
-  static const _countries = [
-    ('🇦🇱', 'Albania'),
-    ('🇦🇲', 'Armenia'),
-    ('🇦🇹', 'Austria'),
-    ('🇧🇪', 'Belgium'),
-    ('🇧🇬', 'Bulgaria'),
-    ('🇨🇿', 'Czech Republic'),
-    ('🇬🇷', 'Greece'),
-    ('🇭🇺', 'Hungary'),
-    ('🇲🇩', 'Moldova'),
-    ('🇳🇱', 'Netherlands'),
-    ('🇲🇰', 'North Macedonia'),
-    ('🇵🇱', 'Poland'),
-    ('🇵🇹', 'Portugal'),
-    ('🇷🇴', 'Romania'),
-    ('🇪🇸', 'Spain'),
-    ('🇺🇦', 'Ukraine'),
-    ('🇷🇺', 'Russia'),
-  ];
 
   @override
   void dispose() {
@@ -70,8 +51,8 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
       await AuthService().saveProfile(
         uid: uid,
         name: _nameController.text.trim(),
-        country: _country!,
-        countryCode: countryCodeForName(_country),
+        country: _country!.name,
+        countryCode: _country!.code,
         cityId: _cityId,
         language: language,
         photoPath: _photoPath,
@@ -185,10 +166,9 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              // Country dropdown
-              DropdownButtonFormField<String>(
-                initialValue: _country,
-                hint: const Text('Country'),
+              // Country: searchable, ISP countries first
+              CountryPicker(
+                value: _country,
                 decoration: InputDecoration(
                   contentPadding: const EdgeInsets.symmetric(
                       vertical: 16, horizontal: 16),
@@ -197,33 +177,15 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
                     borderSide:
                         const BorderSide(color: Color(0xffe0ddd6)),
                   ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        const BorderSide(color: Color(0xff007398)),
-                  ),
                 ),
-                items: _countries
-                    .map((c) => DropdownMenuItem(
-                          value: c.$2,
-                          child: Row(
-                            children: [
-                              Text(c.$1,
-                                  style: const TextStyle(fontSize: 20)),
-                              const SizedBox(width: 10),
-                              Text(c.$2),
-                            ],
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (v) => setState(() {
-                  if (v != _country) _cityId = null; // a new country resets the city
-                  _country = v;
+                onChanged: (c) => setState(() {
+                  if (c.code != _country?.code) _cityId = null; // a new country resets the city
+                  _country = c;
                 }),
               ),
               const SizedBox(height: 16),
               CityPicker(
-                countryCode: countryCodeForName(_country),
+                countryCode: _country?.code,
                 value: _cityId,
                 onChanged: (id) => setState(() => _cityId = id),
                 decoration: InputDecoration(

@@ -6,8 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_user.dart';
 import '../models/lesson.dart';
-import '../screens/leaderboard_screen.dart' show getCountryFlag;
 import '../services/country_codes.dart';
+import '../widgets/country_picker.dart';
 import '../widgets/city_picker.dart';
 import '../services/auth_service.dart';
 import '../services/lesson_service.dart';
@@ -70,7 +70,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _EditProfileSheet(user: user),
+      builder: (_) => EditProfileSheet(user: user),
     );
   }
 
@@ -519,39 +519,34 @@ class _AccountRow extends StatelessWidget {
 
 // ─── Edit Profile Bottom Sheet ────────────────────────────────────────────────
 
-class _EditProfileSheet extends StatefulWidget {
-  const _EditProfileSheet({required this.user});
+/// Name, country and city of the signed-in user.
+@visibleForTesting
+class EditProfileSheet extends StatefulWidget {
+  const EditProfileSheet({super.key, required this.user});
   final AppUser user;
 
   @override
-  State<_EditProfileSheet> createState() => _EditProfileSheetState();
+  State<EditProfileSheet> createState() => _EditProfileSheetState();
 }
 
-class _EditProfileSheetState extends State<_EditProfileSheet> {
+class _EditProfileSheetState extends State<EditProfileSheet> {
   late final TextEditingController _nameController;
-  /// Null only when the user has no country stored at all.
-  String? _country;
-  late final List<String> _options;
+  /// The chosen country; at first the user's own (pre-selected from the stored code, or
+  /// the stored name through its aliases: "Czech Republic" is Czechia). Null when the
+  /// stored country is unknown (shown as stored, kept unless another is chosen) or none.
+  Country? _country;
   String? _cityId;
   bool _saving = false;
 
-  static const _countries = [
-    'Albania', 'Armenia', 'Austria', 'Belgium', 'Bulgaria',
-    'Czech Republic', 'Greece', 'Hungary', 'Moldova', 'Netherlands',
-    'North Macedonia', 'Poland', 'Portugal', 'Romania', 'Spain',
-    'Ukraine', 'Russia',
-  ];
+  Country? get _stored => storedCountry(
+      storedName: widget.user.storedCountry, storedCode: widget.user.countryCode);
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.user.name);
-    // never pre-select another country: a stored country outside the list is
-    // offered as the first option and stays selected
-    _options = countryOptionsFor(widget.user.country, _countries);
-    _country = widget.user.country.isEmpty ? null : widget.user.country;
-    // keep the saved city only if the country shown is the user's own
-    _cityId = _country == widget.user.country ? widget.user.cityId : null;
+    _country = _stored;
+    _cityId = widget.user.cityId;
   }
 
   @override
@@ -560,22 +555,21 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     super.dispose();
   }
 
-  String? get _countryCode => profileCountryCode(
-        chosenCountry: _country ?? widget.user.country,
-        storedCountry: widget.user.country,
-        storedCode: widget.user.countryCode,
-      );
-
   Future<void> _save() async {
     setState(() => _saving = true);
-    final code = _countryCode;
+    final save = profileCountryToSave(
+      chosen: _country,
+      storedName: widget.user.storedCountry,
+      storedCode: widget.user.countryCode,
+    );
+    final code = save.countryCode;
     await UserService().updateProfile(
       name: _nameController.text.trim(),
-      country: _country ?? widget.user.country,
+      country: save.country,
       countryCode: code,
       cityId: _cityId,
     );
-    final oldCode = widget.user.countryCode ?? countryCodeForName(widget.user.country);
+    final oldCode = widget.user.countryCode ?? countryCodeForName(widget.user.storedCountry);
     if (mapPlaceChanged(
       oldCountryCode: oldCode,
       oldCityId: widget.user.cityId,
@@ -635,42 +629,23 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _country,
+            CountryPicker(
+              value: _country,
+              unlistedName: widget.user.storedCountry.isEmpty ? null : widget.user.storedCountry,
               decoration: const InputDecoration(
-                labelText: 'Country',
                 border: OutlineInputBorder(),
                 contentPadding:
                     EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               ),
-              items: _options
-                  .map(
-                    (c) => DropdownMenuItem(
-                      value: c,
-                      child: Row(
-                        children: [
-                          Text(
-                            getCountryFlag(c),
-                            style: const TextStyle(fontSize: 16),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(c),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                if (v == null) return;
-                setState(() {
-                  if (v != _country) _cityId = null; // a new country resets the city
-                  _country = v;
-                });
-              },
+              onChanged: (c) => setState(() {
+                if (c.code != _country?.code) _cityId = null; // a new country resets the city
+                _country = c;
+              }),
             ),
             const SizedBox(height: 12),
             CityPicker(
-              countryCode: _countryCode,
+              // an unknown stored country keeps its stored code (if any) for the city
+              countryCode: _country?.code ?? widget.user.countryCode,
               value: _cityId,
               onChanged: (id) => setState(() => _cityId = id),
               decoration: const InputDecoration(

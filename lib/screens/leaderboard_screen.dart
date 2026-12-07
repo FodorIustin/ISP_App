@@ -3,47 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../models/app_user.dart';
 import '../services/user_service.dart';
-
-String getCountryFlag(String country) {
-  switch (country) {
-    case 'Albania':
-      return '🇦🇱';
-    case 'Armenia':
-      return '🇦🇲';
-    case 'Austria':
-      return '🇦🇹';
-    case 'Belgium':
-      return '🇧🇪';
-    case 'Bulgaria':
-      return '🇧🇬';
-    case 'Czech Republic':
-      return '🇨🇿';
-    case 'Greece':
-      return '🇬🇷';
-    case 'Hungary':
-      return '🇭🇺';
-    case 'Moldova':
-      return '🇲🇩';
-    case 'Netherlands':
-      return '🇳🇱';
-    case 'North Macedonia':
-      return '🇲🇰';
-    case 'Poland':
-      return '🇵🇱';
-    case 'Portugal':
-      return '🇵🇹';
-    case 'Romania':
-      return '🇷🇴';
-    case 'Spain':
-      return '🇪🇸';
-    case 'Ukraine':
-      return '🇺🇦';
-    case 'Russia':
-      return '🇷🇺';
-    default:
-      return '🌍';
-  }
-}
+import '../services/country_codes.dart';
 
 class LeaderboardScreen extends StatelessWidget {
   const LeaderboardScreen({super.key});
@@ -187,7 +147,7 @@ class _YourCountryCard extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        getCountryFlag(user.country),
+                        countryFlag(user.country),
                         style: const TextStyle(fontSize: 24),
                       ),
                       const SizedBox(width: 8),
@@ -295,7 +255,7 @@ class _CountryCard extends StatelessWidget {
     final isFirst = rank == 1;
     final progress =
         topPoints > 0 ? (points / topPoints).clamp(0.0, 1.0) : 0.0;
-    final flag = getCountryFlag(country);
+    final flag = countryFlag(country);
     final membersLabel = '$members member${members == 1 ? '' : 's'} · $points pts';
 
     return Container(

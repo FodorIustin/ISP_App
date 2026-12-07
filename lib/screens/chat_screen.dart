@@ -20,7 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/chat_message.dart';
-import '../screens/leaderboard_screen.dart' show getCountryFlag;
+import '../services/country_codes.dart';
 import '../services/chat_service.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -118,7 +118,10 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       }
     } else if (type == 'country') {
-      name = data['name'] as String? ?? 'Country Team';
+      // today's name of the country (a room made as "Czech Republic Team" shows Czechia)
+      name = data['country'] is String
+          ? '${displayCountryName(data['country'] as String)} Team'
+          : data['name'] as String? ?? 'Country Team';
       subtitle = 'Country team chat';
     } else {
       name = 'Everyone';
@@ -495,7 +498,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildOtherMessage(ChatMessage msg) {
     final color = _colorForSender(msg.senderId);
-    final flag = getCountryFlag(msg.senderCountry);
+    final flag = countryFlag(msg.senderCountry);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),

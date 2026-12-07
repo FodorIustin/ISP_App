@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/app_user.dart';
-import '../screens/leaderboard_screen.dart' show getCountryFlag;
+import '../services/country_codes.dart';
 import '../services/lesson_service.dart';
 import '../services/user_service.dart';
 
@@ -46,7 +46,9 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final flag = getCountryFlag(widget.countryName);
+    // an old link may carry an old name ("Czech Republic"): shown and matched as today's
+    final countryName = displayCountryName(widget.countryName);
+    final flag = countryFlag(countryName);
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -56,7 +58,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
           onPressed: () => context.pop(),
         ),
         title: Text(
-          '$flag ${widget.countryName}',
+          '$flag $countryName',
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.w500,
@@ -69,7 +71,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
         builder: (_, usersSnap) {
           final allUsers = usersSnap.data ?? [];
           final members = allUsers
-              .where((u) => u.country == widget.countryName)
+              .where((u) => u.country == countryName)
               .toList()
             ..sort((a, b) => b.points.compareTo(a.points));
           final totalPoints = members.fold(0, (acc, u) => acc + u.points);
@@ -83,7 +85,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
                   ? leaderboard[0]['points'] as int
                   : 0;
               for (var i = 0; i < leaderboard.length; i++) {
-                if (leaderboard[i]['country'] == widget.countryName) {
+                if (leaderboard[i]['country'] == countryName) {
                   rank = i + 1;
                   break;
                 }
@@ -185,7 +187,7 @@ class _CountryDetailScreenState extends State<CountryDetailScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  widget.countryName,
+                  displayCountryName(widget.countryName),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w500,

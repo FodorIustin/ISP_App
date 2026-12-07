@@ -24,6 +24,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/chat_message.dart';
+import 'country_codes.dart';
 
 class ChatService {
   final _db = FirebaseFirestore.instance;
@@ -85,9 +86,9 @@ class ChatService {
     return 'global';
   }
 
-  Future<String> getCountryChat(String country) async {
-    final chatId =
-        'country_${country.toLowerCase().replaceAll(' ', '_')}';
+  Future<String> getCountryChat(String storedCountry) async {
+    final chatId = countryChatId(storedCountry);
+    final country = displayCountryName(storedCountry);
     final chatRef = _db.collection('chats').doc(chatId);
     final existing = await chatRef.get();
     if (!existing.exists) {
@@ -112,7 +113,8 @@ class ChatService {
         .doc(uid)
         .snapshots()
         .asyncMap((userDoc) async {
-      final country = userDoc.data()?['country'] as String? ?? '';
+      final storedCountry = userDoc.data()?['country'] as String? ?? '';
+      final country = displayCountryName(storedCountry);
       final conversations = <Map<String, dynamic>>[];
 
       // 1. Global chat — auto-create if missing
@@ -141,8 +143,9 @@ class ChatService {
 
       // 2. Country chat — auto-create if missing
       if (country.isNotEmpty) {
-        final countryId =
-            'country_${country.toLowerCase().replaceAll(' ', '_')}';
+        // the same room whatever name the country was stored under (no duplicate
+        // room after a rename: "Czech Republic" and "Czechia" share one)
+        final countryId = countryChatId(storedCountry);
         final countryRef = FirebaseFirestore.instance
             .collection('chats')
             .doc(countryId);
@@ -197,8 +200,8 @@ class ChatService {
           final participantCountries = Map<String, dynamic>.from(
             data['participantCountries'] as Map? ?? {},
           );
-          final otherCountry =
-              participantCountries[otherUserId]?.toString() ?? '';
+          final otherCountry = displayCountryName(
+              participantCountries[otherUserId]?.toString() ?? '');
 
           directConvos.add({
             'id': doc.id,

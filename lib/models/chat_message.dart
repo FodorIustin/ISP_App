@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/country_codes.dart';
 
 class ChatMessage {
   final String id;
@@ -27,7 +28,7 @@ class ChatMessage {
       id: doc.id,
       senderId: data['senderId'] as String? ?? '',
       senderName: data['senderName'] as String? ?? '',
-      senderCountry: data['senderCountry'] as String? ?? '',
+      senderCountry: displayCountryName(data['senderCountry'] as String? ?? ''),
       text: data['text'] as String? ?? '',
       imageUrl: data['imageUrl'] as String?,
       createdAt:
@@ -68,7 +69,7 @@ class ChatConversation {
       lastMessageAt: (data['lastMessageAt'] as Timestamp?)?.toDate(),
       unreadCount: 0,
       participantIds: List<String>.from(data['participantIds'] ?? []),
-      country: data['country'] as String?,
+      country: switch (data['country']) { final String c => displayCountryName(c), _ => null },
     );
   }
 }

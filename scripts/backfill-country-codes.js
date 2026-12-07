@@ -13,8 +13,10 @@
 // `gcloud auth application-default login`). Writes to the PRODUCTION Firestore with
 // --write or --undo: run it only when agreed (docs/deploy-world-map.md).
 //
-// Names are matched against the map's own English names (assets/map/world.json),
-// the same table the app uses for the 17 registration countries.
+// Names are matched (trimmed, case ignored, then also without accents) against the
+// same alias table as the app (lib/data/countries.g.dart) and the server's fallback:
+// functions/map/places.json `names`, made by scripts/map/build_map_data.js
+// (scripts/map/country_list.mjs). "Czech Republic" and "Czechia" are both CZ.
 const fs = require('fs');
 const path = require('path');
 const admin = require('firebase-admin');
@@ -58,13 +60,13 @@ async function undo(file) {
 }
 
 function nameToCode() {
-  const world = JSON.parse(
-    fs.readFileSync(path.join(__dirname, '..', 'assets', 'map', 'world.json'), 'utf8'),
+  const places = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'functions', 'map', 'places.json'), 'utf8'),
   );
-  const map = new Map();
-  for (const [code, c] of Object.entries(world.countries)) map.set(c.name.toLowerCase(), code);
-  return map;
+  return new Map(Object.entries(places.names));
 }
+
+const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 async function main() {
   if (UNDO) return undo(UNDO);
@@ -77,7 +79,7 @@ async function main() {
   let ok = 0;
   for (const doc of snap.docs) {
     const country = (doc.get('country') || '').trim();
-    const code = codes.get(country.toLowerCase()) || null;
+    const code = codes.get(country.toLowerCase()) || codes.get(fold(country.toLowerCase())) || null;
     if (!code) {
       unknown.push(`${doc.id}: "${country}"`);
       continue;
