@@ -52,6 +52,38 @@ class WorldMapPalette {
   /// While a country is selected every other country shows at this opacity.
   double get othersOpacity => 0.6;
 
+  // ── Natural look (docs/world-map.md, "Map styles") ──────────────────────────
+
+  /// The deepest ocean, laid over [ocean] by depth (ocean-depth styles).
+  Color get oceanDeep => const Color(0xFF4F79B0);
+  double get oceanDepthStrength => 0.55;
+
+  /// How strongly the shaded relief shows (softLight over the land colours): its
+  /// contrast at the world view; it eases off when zoomed far in, where the 1:50m relief
+  /// would only be blur.
+  double get reliefContrast => 2.0;
+
+  /// The soft shadow along every coastline that lifts the land off the sea (on-screen
+  /// points).
+  Color get coastShadow => const Color(0x380F1932);
+  double get coastShadowBlur => 1.6;
+  Offset get coastShadowOffset => const Offset(0.5, 1.1);
+
+  /// The selected country is lifted a little, over a soft shadow, with a white glow.
+  double get selectedLift => 1.5;
+  Color get selectedShadow => const Color(0x590F1932);
+  double get selectedShadowBlur => 5;
+  Color get selectedGlow => const Color(0x99FFFFFF);
+  double get selectedGlowBlur => 4;
+
+  /// Physical style: countries with teachers get a soft blue tint and an outline.
+  Color get physicalActiveTint => const Color(0x5C2F5596);
+  Color get physicalActiveOutline => const Color(0xD92F5596);
+  double get physicalActiveWidth => 1.4;
+
+  /// Physical style: legend swatch for land without teachers.
+  Color get physicalLand => const Color(0xFFC9D3A8);
+
   /// Fill of a country.
   Color fillFor({required bool hasTeachers, int shade = 0}) =>
       hasTeachers ? active : shades[shade.clamp(0, shades.length - 1)];

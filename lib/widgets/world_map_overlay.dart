@@ -137,6 +137,7 @@ class MapOverlay {
     required this.countryName,
     this.cityPins = const [],
     this.worldScale = double.infinity,
+    this.lightNamesOnActive = true,
   });
 
   final MapGeometry geometry;
@@ -144,6 +145,13 @@ class MapOverlay {
   final List<CityPin> cityPins;
   final WorldMapPalette palette;
   final String Function(String code) countryName;
+
+  /// Names over a country with teachers are white (on its dark blue fill); false where
+  /// that fill is only a light tint (physical style): dark there too.
+  final bool lightNamesOnActive;
+
+  /// City ids of pins that just appeared: they pop in (WorldMapOverlayPainter.pinPop).
+  Set<String> poppingPins = const {};
 
   /// Pixels per map unit at which the whole world fits the screen. Infinity (the
   /// default) means never past any threshold: no city pins.
@@ -395,7 +403,7 @@ class MapOverlay {
       if (c.code != selected && taken.any(box.inflate(2).overlaps)) continue;
       // white on a country with teachers, dark on the light land
       final under = _countryAt(MapCamera.toMap(m, box.center));
-      final onActive = under != null && _active.contains(under);
+      final onActive = lightNamesOnActive && under != null && _active.contains(under);
       final painter = this.text(text,
           palette.mapName(look.size, look.weight, onActive: onActive, letterSpacing: look.spacing));
       taken.add(box);
@@ -481,7 +489,11 @@ class WorldMapOverlayPainter extends CustomPainter {
     required this.highlightedCityId,
     required this.insets,
     required this.labelFade,
-  }) : super(repaint: Listenable.merge([camera, drop, labelFade]));
+    this.pinPop = kAlwaysCompleteAnimation,
+  }) : super(repaint: Listenable.merge([camera, drop, labelFade, pinPop]));
+
+  /// 0 → 1 while the pins in [MapOverlay.poppingPins] pop in.
+  final Animation<double> pinPop;
 
   /// 0 → 1 after each decision about which names show (MapOverlay.decideLabels).
   final Animation<double> labelFade;
@@ -555,8 +567,11 @@ class WorldMapOverlayPainter extends CustomPainter {
 
     // pins from the back (north) to the front, so a lower head covers a higher needle
     final pins = [...l.cityPins]..sort((a, b) => a.$2.dy.compareTo(b.$2.dy));
-    for (final (_, tip) in pins) {
-      PushPin.paint(canvas, tip, _p);
+    final pop = Curves.easeOutBack.transform(pinPop.value.clamp(0.0, 1.0));
+    for (final (c, tip) in pins) {
+      final popping = pinPop.value < 1 && overlay.poppingPins.contains(c.city.id);
+      if (popping && pop <= 0) continue;
+      PushPin.paint(canvas, tip, _p, scale: popping ? pop : 1);
     }
     // bubbles over the pins: a bubble's number must stay readable
     for (var i = 0; i < l.bubbles.length; i++) {
@@ -595,6 +610,7 @@ class WorldMapOverlayPainter extends CustomPainter {
   bool shouldRepaint(WorldMapOverlayPainter old) =>
       old.camera != camera ||
       old.drop != drop ||
+      old.pinPop != pinPop ||
       old.overlay != overlay ||
       old.selected != selected ||
       old.highlightedCityId != highlightedCityId ||

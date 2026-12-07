@@ -23,6 +23,7 @@ class CountryStatsSheet extends StatelessWidget {
     required this.onCityTap,
     required this.onClose,
     required this.initialSize,
+    this.didYouKnow,
   });
 
   final String countryName;
@@ -40,6 +41,10 @@ class CountryStatsSheet extends StatelessWidget {
 
   /// Starting height, as a fraction of the space under the app bar.
   final double initialSize;
+
+  /// A line about the country itself (capital, population: Natural Earth, not teacher
+  /// data), under its name.
+  final String? didYouKnow;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +93,19 @@ class CountryStatsSheet extends StatelessWidget {
                   ),
                 ],
               ),
+              if (didYouKnow case final fact?)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, bottom: 4),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(
+                          text: 'Did you know? ',
+                          style: _p.ui(13, FontWeight.w600, color: _p.textMuted)),
+                      TextSpan(text: fact),
+                    ]),
+                    style: _p.ui(13, FontWeight.w400, color: _p.textMuted),
+                  ),
+                ),
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.only(right: 8),

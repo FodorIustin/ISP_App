@@ -199,8 +199,10 @@ void main() {
         greaterThan(1));
   });
 
-  testWidgets('pins drop in and online rings pulse; not with "reduce motion"', (tester) async {
-    Future<(double, bool)> open() async {
+  testWidgets('opens settling into the world view, then pins drop in and online rings pulse; '
+      'not with "reduce motion"', (tester) async {
+    Matrix4 cameraNow() => camera(tester);
+    Future<(double, bool)> open({Duration wait = const Duration(milliseconds: 200)}) async {
       await tester.pumpWidget(ProviderScope(
         key: UniqueKey(),
         overrides: [
@@ -211,7 +213,7 @@ void main() {
       ));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(wait);
       final p = tester
           .widgetList<CustomPaint>(find.byType(CustomPaint))
           .map((c) => c.painter)
@@ -220,9 +222,22 @@ void main() {
       return (p.drop.value, p.pulse.isAnimating);
     }
 
-    final (moving, pulsing) = await open();
-    expect(moving, inExclusiveRange(0, 1));
-    expect(pulsing, isTrue);
+    // settling (0.8 s, from slightly zoomed out): the bubbles wait for it
+    final (waiting, _) = await open();
+    expect(waiting, 0);
+    final body = tester.getSize(find.byType(InteractiveViewer));
+    final world = MapCamera.world(body, g.size);
+    expect(MapCamera.scaleOf(cameraNow()), lessThan(MapCamera.scaleOf(world)));
+    await tester.pump(const Duration(milliseconds: 700)); // settled
+    expect(cameraNow().storage, world.storage);
+    await tester.pump(const Duration(milliseconds: 200));
+    final p = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((c) => c.painter)
+        .whereType<MapOnlinePainter>()
+        .single;
+    expect(p.drop.value, inExclusiveRange(0, 1)); // dropping in
+    expect(p.pulse.isAnimating, isTrue);
     await tester.pump(const Duration(seconds: 2));
     noMotion(tester);
     expect(await open(), (1.0, false));

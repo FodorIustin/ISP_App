@@ -51,6 +51,14 @@ flutter:
     - assets/map/cities.json
     - assets/map/water.json
     - assets/map/region_lines.json
+    # capital and population per country, by scripts/map/build_country_facts.mjs
+    - assets/map/facts.json
+    # raster tiles (relief, ocean depth, natural colours), by
+    # scripts/map/build_raster_tiles.mjs
+    - assets/map/tiles/
+    - assets/map/tiles/relief/
+    - assets/map/tiles/ocean/
+    - assets/map/tiles/physical/
     # the fonts' licences, shown in the app's licence page (see main.dart)
     - assets/fonts/inter/OFL.txt
     - assets/fonts/montserrat/OFL.txt

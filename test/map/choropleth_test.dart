@@ -115,8 +115,9 @@ void main() {
       ),
     ));
     await tester.pump();
-    // the map opens on the whole world even with no numbers
+    // the map opens on the whole world even with no numbers (after settling in)
     final camera = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!;
+    await tester.pump(const Duration(seconds: 1));
     expect(camera.value.storage, MapCamera.world(const Size(800, 600), g.size).storage);
     await tester.pump(const Duration(milliseconds: 300)); // the map comes to rest
     await tester.pump(const Duration(milliseconds: 200));
@@ -146,6 +147,7 @@ void main() {
         ),
       ));
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1)); // settled into the world view
       await tester.pump(const Duration(milliseconds: 300));
       return tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value;
     }

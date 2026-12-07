@@ -1,8 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/map_geometry.dart';
 import '../models/map_stats.dart';
+import '../models/map_style.dart';
 import '../providers/world_map_providers.dart';
 import '../widgets/country_search_sheet.dart';
 import '../widgets/country_stats_sheet.dart';
@@ -11,12 +16,16 @@ import '../widgets/world_map_palette.dart';
 import '../widgets/world_map_view.dart';
 
 /// The illustrated world map of where ISP teachers are active (/world-map).
-/// Drawn by the app from bundled shapes; no map provider, no tiles.
+/// Drawn by the app from bundled shapes and raster tiles (Natural Earth); no map provider,
+/// nothing from the network but the numbers.
 class WorldMapScreen extends ConsumerWidget {
   const WorldMapScreen({super.key});
 
   /// Starting height of the country sheet, as a share of the map area.
   static const _sheetSize = 0.4;
+
+  /// Height of the Explore card at the bottom (above the safe area).
+  static const _tourCardHeight = 132.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,6 +33,10 @@ class WorldMapScreen extends ConsumerWidget {
     final stats = ref.watch(mapStatsProvider);
     final selection = ref.watch(mapSelectionProvider);
     final select = ref.read(mapSelectionProvider.notifier);
+    final style = ref.watch(mapStyleProvider);
+    final tour = ref.watch(mapTourProvider);
+    final facts = ref.watch(mapFactsProvider).value;
+    final tours = ref.read(mapTourProvider.notifier);
     const palette = WorldMapPalette.clearSky;
 
     final g = geometry.value;
@@ -44,6 +57,18 @@ class WorldMapScreen extends ConsumerWidget {
           surfaceTintColor: palette.surface,
           elevation: 0,
           actions: [
+            // compare the map styles (debug builds only; the app uses MapStyle.standard)
+            if (kDebugMode)
+              PopupMenuButton<MapStyle>(
+                tooltip: 'Map style (debug): ${style.label}',
+                icon: const Icon(Icons.layers_outlined),
+                initialValue: style,
+                onSelected: ref.read(mapStyleProvider.notifier).set,
+                itemBuilder: (context) => [
+                  for (final s in MapStyle.values)
+                    CheckedPopupMenuItem(value: s, checked: s == style, child: Text(s.label)),
+                ],
+              ),
             IconButton(
               tooltip: 'Find a country',
               icon: const Icon(Icons.search),
@@ -59,6 +84,8 @@ class WorldMapScreen extends ConsumerWidget {
                     builder: (context, constraints) {
                       final sheetHeight = constraints.maxHeight * _sheetSize;
                       final code = selection.country;
+                      final safeBottom = MediaQuery.paddingOf(context).bottom;
+                      final tourHeight = _tourCardHeight + safeBottom + 16;
                       return Stack(
                         children: [
                           Positioned.fill(
@@ -66,8 +93,14 @@ class WorldMapScreen extends ConsumerWidget {
                               geometry: g,
                               stats: s,
                               selection: selection,
-                              bottomInset: code == null ? 0 : sheetHeight,
+                              bottomInset: tour != null
+                                  ? tourHeight
+                                  : (code == null ? 0 : sheetHeight),
                               palette: palette,
+                              style: style,
+                              tiles: ref.watch(mapTilesProvider),
+                              // touching the map ends the tour (the country stays selected)
+                              onTouch: tour == null ? null : tours.stop,
                               topInset: 52,
                               legendInset: 96 + MediaQuery.paddingOf(context).bottom,
                               onTapCity: (country, city) =>
@@ -77,7 +110,16 @@ class WorldMapScreen extends ConsumerWidget {
                             ),
                           ),
                           Positioned(
-                              left: 12, right: 12, bottom: 0, child: _Legend(palette)),
+                              left: 12, right: 12, bottom: 0, child: _Legend(palette, style)),
+                          if (code == null && tour == null && s.isNotEmpty)
+                            Positioned(
+                              right: 12,
+                              bottom: 64 + safeBottom,
+                              child: _ExploreButton(palette, onPressed: () {
+                                HapticFeedback.lightImpact();
+                                tours.start(_tourStops(g, s));
+                              }),
+                            ),
                           Positioned(
                             left: 12,
                             right: 12,
@@ -102,7 +144,21 @@ class WorldMapScreen extends ConsumerWidget {
                                     .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
                                 child: child,
                               ),
-                              child: code == null
+                              child: tour != null
+                                  ? Align(
+                                      key: const ValueKey('tour-card'),
+                                      alignment: Alignment.bottomCenter,
+                                      child: _TourCard(
+                                        tour: tour,
+                                        name: g.names.countryName(tour.code, Localizations.localeOf(context)),
+                                        stats: s[tour.code],
+                                        palette: palette,
+                                        onPrevious: tours.previous,
+                                        onNext: tours.next,
+                                        onClose: () => tours.stop(clear: true),
+                                      ),
+                                    )
+                                  : code == null
                                   ? const SizedBox.shrink()
                                   : CountryStatsSheet(
                                       // same sheet while switching countries; content updates
@@ -115,6 +171,7 @@ class WorldMapScreen extends ConsumerWidget {
                                       onCityTap: select.selectCity,
                                       onClose: select.clear,
                                       initialSize: _sheetSize,
+                                      didYouKnow: facts?[code]?.sentence(),
                                     ),
                             ),
                           ),
@@ -125,6 +182,12 @@ class WorldMapScreen extends ConsumerWidget {
       ),
     );
   }
+
+  /// The Explore tour's stops: every country with teachers on the map, west to east.
+  static List<String> _tourStops(MapGeometry g, Map<String, CountryStats> stats) => [
+        for (final code in stats.keys)
+          if (g.countries.containsKey(code)) code,
+      ]..sort((a, b) => g.countries[a]!.label.dx.compareTo(g.countries[b]!.label.dx));
 
   static String? _noteFor(MapStats live) => switch (live.status) {
         MapStatsStatus.offline => live.loaded
@@ -264,8 +327,9 @@ class _OnlineRing extends StatelessWidget {
 
 /// One compact line; the ⓘ shows the remark about borders.
 class _Legend extends StatefulWidget {
-  const _Legend(this.palette);
+  const _Legend(this.palette, this.style);
   final WorldMapPalette palette;
+  final MapStyle style;
 
   @override
   State<_Legend> createState() => _LegendState();
@@ -301,8 +365,15 @@ class _LegendState extends State<_Legend> {
                       runSpacing: 6,
                       children: [
                         _item(_swatch(_p.ocean), 'Ocean'),
-                        _item(_swatch(_p.shades.first), 'No ISP teachers'),
-                        _item(_swatch(_p.active), 'ISP teachers'),
+                        _item(
+                            _swatch(widget.style.isPhysical ? _p.physicalLand : _p.shades.first),
+                            'No ISP teachers'),
+                        _item(
+                            widget.style.isPhysical
+                                ? _swatch(Color.alphaBlend(_p.physicalActiveTint, _p.physicalLand),
+                                    outline: _p.physicalActiveOutline)
+                                : _swatch(_p.active),
+                            'ISP teachers'),
                         _item(_OnlineRing(_p), 'Online now'),
                         _item(const PushPinIcon(size: 18), 'City with ISP teachers'),
                       ],
@@ -326,13 +397,13 @@ class _LegendState extends State<_Legend> {
     );
   }
 
-  Widget _swatch(Color color) => Container(
+  Widget _swatch(Color color, {Color? outline}) => Container(
     width: 13,
     height: 13,
     decoration: BoxDecoration(
       color: color,
       borderRadius: BorderRadius.circular(3),
-      border: Border.all(color: _p.swatchOutline, width: 0.5),
+      border: Border.all(color: outline ?? _p.swatchOutline, width: outline == null ? 0.5 : 1.2),
     ),
   );
 
@@ -347,6 +418,205 @@ class _LegendState extends State<_Legend> {
       ],
     ),
   );
+}
+
+/// "Explore": starts the tour through the countries with teachers.
+class _ExploreButton extends StatelessWidget {
+  const _ExploreButton(this.palette, {required this.onPressed});
+  final WorldMapPalette palette;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: palette.surface,
+    elevation: 3,
+    shadowColor: palette.shadow,
+    shape: const StadiumBorder(),
+    child: InkWell(
+      customBorder: const StadiumBorder(),
+      onTap: onPressed,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.explore_outlined, size: 20, color: palette.active),
+              const SizedBox(width: 8),
+              Text('Explore', style: palette.ui(14, FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The Explore tour: the country the map flew to, its teachers (as published: the same
+/// privacy rules as the sheet), previous / next. It moves on by itself every few seconds
+/// until the last country; touching the map ends it.
+class _TourCard extends StatefulWidget {
+  const _TourCard({
+    required this.tour,
+    required this.name,
+    required this.stats,
+    required this.palette,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onClose,
+  });
+
+  final MapTour tour;
+  final String name;
+  final CountryStats? stats;
+  final WorldMapPalette palette;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onClose;
+
+  /// How long the tour stays on one country before moving on.
+  static const stay = Duration(seconds: 5);
+
+  @override
+  State<_TourCard> createState() => _TourCardState();
+}
+
+class _TourCardState extends State<_TourCard> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _arm();
+  }
+
+  @override
+  void didUpdateWidget(_TourCard old) {
+    super.didUpdateWidget(old);
+    if (old.tour.index != widget.tour.index) _arm();
+  }
+
+  void _arm() {
+    _timer?.cancel();
+    if (widget.tour.isLast) return;
+    _timer = Timer(_TourCard.stay, () {
+      if (mounted) widget.onNext();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _step(VoidCallback go) {
+    HapticFeedback.selectionClick();
+    go();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final s = widget.stats;
+    final teachers = s == null
+        ? ''
+        : s.fewerThan3
+            ? 'Fewer than 3 ISP teachers'
+            : '${s.teachers} ISP ${s.teachers == 1 ? 'teacher' : 'teachers'}';
+    final online = s?.online ?? 0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + MediaQuery.paddingOf(context).bottom),
+      child: Material(
+        color: p.surface,
+        elevation: 12,
+        shadowColor: p.shadow,
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          height: WorldMapScreen._tourCardHeight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 6, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.explore_outlined, size: 16, color: p.textMuted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Exploring · ${widget.tour.index + 1} of ${widget.tour.stops.length}',
+                        style: p.ui(12, FontWeight.w500, color: p.textMuted),
+                      ),
+                    ),
+                    SizedBox.square(
+                      dimension: 40,
+                      child: IconButton(
+                        tooltip: 'End the tour',
+                        padding: EdgeInsets.zero,
+                        icon: Icon(Icons.close, size: 20, color: p.textMuted),
+                        onPressed: widget.onClose,
+                      ),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              child: Text(
+                                widget.name,
+                                key: ValueKey(widget.tour.code),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: p.ui(22, FontWeight.w600),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text.rich(
+                              TextSpan(children: [
+                                TextSpan(text: teachers, style: p.ui(14, FontWeight.w600, color: p.number)),
+                                if (online > 0)
+                                  TextSpan(
+                                    text: '  ·  $online online now',
+                                    style: p.ui(14, FontWeight.w500, color: p.onlineText),
+                                  ),
+                              ]),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Previous country',
+                        icon: Icon(Icons.chevron_left, color: p.text),
+                        onPressed: () => _step(widget.onPrevious),
+                      ),
+                      IconButton.filled(
+                        tooltip: 'Next country',
+                        style: IconButton.styleFrom(backgroundColor: p.active),
+                        icon: const Icon(Icons.chevron_right, color: Colors.white),
+                        onPressed: () => _step(widget.onNext),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Loading extends StatelessWidget {
