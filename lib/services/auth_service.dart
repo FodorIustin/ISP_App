@@ -67,6 +67,20 @@ class AuthService {
       _auth.sendPasswordResetEmail(email: email.trim());
 
   Future<void> signOut() => _auth.signOut();
+
+  /// Delete my account: the password is checked again (Firebase re-sign-in, which the
+  /// server requires from the last 5 minutes), then the server deletes everything.
+  /// The caller signs out afterwards (see Session.expectOwnDeletion).
+  /// Throws FirebaseAuthException for a wrong password, FirebaseFunctionsException when
+  /// the server refuses (e.g. the last admin).
+  Future<void> deleteMyAccount(String password) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) return;
+    await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password));
+    await _functions.httpsCallable('deleteMyAccount').call<dynamic>();
+  }
 }
 
 /// What the person is told when something goes wrong. Sign-in and password reset
@@ -106,6 +120,15 @@ class AuthMessages {
   static String? reset(String code) => switch (code) {
         'invalid-email' || 'too-many-requests' || 'network-request-failed' => _common(code),
         _ => null,
+      };
+
+  static const deleted = 'Your account has been deleted.';
+  static const wrongPassword = 'The password is incorrect.';
+
+  /// Delete my account: the password check.
+  static String reauth(String code) => switch (code) {
+        'invalid-credential' || 'wrong-password' || 'invalid-login-credentials' => wrongPassword,
+        _ => _common(code),
       };
 
   static String signUp(String code) => switch (code) {

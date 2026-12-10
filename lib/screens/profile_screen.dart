@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_user.dart';
@@ -12,7 +14,9 @@ import '../widgets/city_picker.dart';
 import '../services/auth_service.dart';
 import '../services/lesson_service.dart';
 import '../services/map_refresh_service.dart';
+import '../services/session.dart';
 import '../services/user_service.dart';
+import '../providers/admin_providers.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -427,6 +431,16 @@ class _AccountSection extends StatelessWidget {
           clipBehavior: Clip.hardEdge,
           child: Column(
             children: [
+              // admins only; follows role changes while the app is open
+              ListenableBuilder(
+                listenable: appSession,
+                builder: (context, _) => appSession.account?.isAdmin ?? false
+                    ? const Column(children: [
+                        _AdminRow(),
+                        Divider(height: 0.5, thickness: 0.5, color: Color(0xffeeeeee)),
+                      ])
+                    : const SizedBox.shrink(),
+              ),
               _AccountRow(
                 icon: Icons.chat_bubble_outline,
                 label: 'Messages',
@@ -456,10 +470,35 @@ class _AccountSection extends StatelessWidget {
                   if (context.mounted) context.go('/sign-in');
                 },
               ),
+              const Divider(height: 0.5, thickness: 0.5, color: Color(0xffeeeeee)),
+              _AccountRow(
+                icon: Icons.delete_outline,
+                label: 'Delete my account',
+                iconColor: const Color(0xff888888),
+                labelColor: const Color(0xff888888),
+                onTap: () => context.push('/delete-account'),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Profile → Admin, with the number of people waiting for approval.
+class _AdminRow extends ConsumerWidget {
+  const _AdminRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(pendingAccountsProvider).value?.length ?? 0;
+    return _AccountRow(
+      icon: Icons.admin_panel_settings_outlined,
+      label: 'Admin',
+      trailing: waiting > 0 ? '$waiting waiting' : null,
+      iconColor: const Color(0xff003e6d),
+      onTap: () => context.push('/admin'),
     );
   }
 }
@@ -537,6 +576,27 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
   Country? _country;
   String? _cityId;
   bool _saving = false;
+  bool _uploading = false;
+  late String _photoUrl = widget.user.photoUrl;
+
+  /// Choose a photo from the library; it is saved at once (not with Save changes).
+  Future<void> _changePhoto() async {
+    final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery, maxWidth: 600, maxHeight: 600, imageQuality: 80);
+    if (image == null || !mounted) return;
+    setState(() => _uploading = true);
+    try {
+      final url = await UserService().updatePhoto(image);
+      if (mounted && url != null) setState(() => _photoUrl = url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('The photo could not be saved. Please try again.')));
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
 
   Country? get _stored => storedCountry(
       storedName: widget.user.storedCountry, storedCode: widget.user.countryCode);
@@ -616,6 +676,29 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                 fontSize: 16,
                 fontWeight: FontWeight.w500,
                 color: Color(0xff0f1923),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Center(
+              child: GestureDetector(
+                onTap: _uploading ? null : _changePhoto,
+                child: Column(
+                  children: [
+                    CircleAvatar(
+                      radius: 36,
+                      backgroundColor: const Color(0xffe8f0f6),
+                      backgroundImage: _photoUrl.isEmpty ? null : NetworkImage(_photoUrl),
+                      child: _uploading
+                          ? const CircularProgressIndicator(strokeWidth: 2)
+                          : _photoUrl.isEmpty
+                              ? const Icon(Icons.person, size: 36, color: Color(0xff003e6d))
+                              : null,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(_photoUrl.isEmpty ? 'Add photo' : 'Change photo',
+                        style: const TextStyle(fontSize: 13, color: Color(0xff007398))),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),

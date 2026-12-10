@@ -60,6 +60,11 @@ class Account {
   final String? policyVersion;
   final int claimsVersion;
 
+  /// Sign-up, email confirmed, approved (null when not yet, or not known).
+  final DateTime? createdAt;
+  final DateTime? verifiedAt;
+  final DateTime? approvedAt;
+
   const Account({
     required this.uid,
     required this.email,
@@ -74,6 +79,9 @@ class Account {
     this.consentAt,
     this.policyVersion,
     this.claimsVersion = 0,
+    this.createdAt,
+    this.verifiedAt,
+    this.approvedAt,
   });
 
   factory Account.fromMap(String uid, Map<String, dynamic> data) {
@@ -92,11 +100,16 @@ class Account {
       consentAt: (data['consentAt'] as Timestamp?)?.toDate(),
       policyVersion: data['policyVersion'] as String?,
       claimsVersion: (data['claimsVersion'] as num?)?.toInt() ?? 0,
+      createdAt: _date(data['createdAt']),
+      verifiedAt: _date(data['verifiedAt']),
+      approvedAt: _date(data['approvedAt']),
     );
   }
 
   factory Account.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) =>
       Account.fromMap(doc.id, doc.data() ?? const {});
+
+  static DateTime? _date(Object? v) => v is Timestamp ? v.toDate() : null;
 
   bool get isApproved => status == AccountStatus.approved;
   bool get isAdmin => isApproved && role == AccountRole.admin;

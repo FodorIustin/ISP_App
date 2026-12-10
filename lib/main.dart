@@ -6,6 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'firebase_options.dart';
+import 'screens/admin/admin_home_screen.dart';
+import 'screens/admin/admin_log_screen.dart';
+import 'screens/admin/people_screen.dart';
+import 'screens/admin/person_screen.dart';
+import 'screens/admin/requests_screen.dart';
+import 'screens/admin/sensitive_countries_screen.dart';
+import 'screens/delete_account_screen.dart';
 import 'screens/auth/account_state_screens.dart';
 import 'screens/auth/confirm_email_screen.dart';
 import 'screens/auth/forgot_password_screen.dart';
@@ -36,7 +43,8 @@ final _router = GoRouter(
   // every navigation is checked against the account's state (session_routes.dart): a
   // pending person can only see "Waiting", a signed-out one only the sign-in screens…
   refreshListenable: appSession,
-  redirect: (context, state) => redirectFor(appSession.stage, state.matchedLocation),
+  redirect: (context, state) => redirectFor(appSession.stage, state.matchedLocation,
+      isAdmin: appSession.account?.isAdmin ?? false),
   routes: [
     GoRoute(
       path: '/splash',
@@ -147,6 +155,28 @@ final _router = GoRouter(
     GoRoute(
       path: '/world-map',
       builder: (context, state) => const WorldMapScreen(),
+    ),
+    GoRoute(
+      path: '/delete-account',
+      builder: (context, state) => const DeleteAccountScreen(),
+    ),
+    // admins only (redirectFor); every action is checked again by the server
+    GoRoute(
+      path: '/admin',
+      builder: (context, state) => const AdminHomeScreen(),
+      routes: [
+        GoRoute(path: 'requests', builder: (context, state) => const RequestsScreen()),
+        GoRoute(path: 'people', builder: (context, state) => const PeopleScreen()),
+        GoRoute(
+          path: 'people/:uid',
+          builder: (context, state) => PersonScreen(uid: state.pathParameters['uid']!),
+        ),
+        GoRoute(
+          path: 'sensitive-countries',
+          builder: (context, state) => const SensitiveCountriesScreen(),
+        ),
+        GoRoute(path: 'log', builder: (context, state) => const AdminLogScreen()),
+      ],
     ),
   ],
 );

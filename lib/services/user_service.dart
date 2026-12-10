@@ -1,14 +1,10 @@
-// Firestore rules required (update in Firebase Console):
-//
-// match /users/{uid} {
-//   allow read: if request.auth != null;   // readable by all for leaderboard + online
-//   allow write: if request.auth != null && request.auth.uid == uid;
-// }
-//
-// Index required: Collection 'users', Field: lastSeen (Ascending)
+// Public profiles (users/{uid}). Rules: firestore.rules (members read; each person
+// edits only their own profile fields). Index required: users.lastSeen (Ascending).
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/app_user.dart';
 import 'country_codes.dart';
@@ -81,6 +77,18 @@ class UserService {
         .collection('users')
         .snapshots()
         .map((snap) => snap.docs.map(AppUser.fromFirestore).toList());
+  }
+
+  /// A new profile photo: users/{uid}/profile.jpg (storage.rules: only the owner, an
+  /// image under 10 MB), then its link on the profile. → the new link.
+  Future<String?> updatePhoto(XFile image) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return null;
+    final ref = FirebaseStorage.instance.ref('users/$uid/profile.jpg');
+    await ref.putData(await image.readAsBytes(), SettableMetadata(contentType: 'image/jpeg'));
+    final url = await ref.getDownloadURL();
+    await _db.collection('users').doc(uid).update({'photoUrl': url});
+    return url;
   }
 
   Future<void> updateProfile({

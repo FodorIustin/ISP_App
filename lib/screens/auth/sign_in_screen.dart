@@ -21,6 +21,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   bool _loading = false;
   String? _error;
 
+  /// e.g. "Your account has been deleted." (shown once)
+  String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    _notice = ref.read(sessionProvider).takeNotice();
+  }
+
   @override
   void dispose() {
     _email.dispose();
@@ -53,6 +62,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       title: 'Sign in',
       subtitle: 'Welcome back to ISP',
       children: [
+        if (_notice != null) ...[AuthMessage(_notice!, isError: false), const SizedBox(height: 16)],
         AutofillGroup(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

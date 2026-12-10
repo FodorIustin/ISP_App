@@ -39,8 +39,12 @@ String startRouteFor(SessionStage stage, {required bool languageChosen}) => swit
       _ => gateRoutes[stage]!,
     };
 
-/// null = stay; otherwise the route to go to instead of [location].
-String? redirectFor(SessionStage stage, String location) {
+/// Screens only admins may open (the server checks every admin action again).
+bool isAdminRoute(String location) => location == '/admin' || location.startsWith('/admin/');
+
+/// null = stay; otherwise the route to go to instead of [location]. [isAdmin]: the
+/// account is an approved admin.
+String? redirectFor(SessionStage stage, String location, {bool isAdmin = false}) {
   if (location == '/splash' || stage == SessionStage.loading) return null;
   switch (stage) {
     case SessionStage.signedOut:
@@ -48,7 +52,7 @@ String? redirectFor(SessionStage stage, String location) {
     case SessionStage.approved:
       final notForMembers =
           signedOutRoutes.contains(location) || gateRoutes.containsValue(location);
-      return notForMembers ? '/home' : null;
+      return notForMembers || (isAdminRoute(location) && !isAdmin) ? '/home' : null;
     default:
       final only = gateRoutes[stage]!;
       return location == only ? null : only;

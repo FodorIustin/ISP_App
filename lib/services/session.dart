@@ -44,6 +44,28 @@ class Session extends ChangeNotifier {
 
   bool _started = false;
   bool _removed = false;
+  bool _deletingOwn = false;
+  String? _notice;
+
+  /// A one-off note for the Sign in screen ("Your account has been deleted."); reading
+  /// it clears it.
+  String? takeNotice() {
+    final n = _notice;
+    _notice = null;
+    return n;
+  }
+
+  /// The person is deleting their own account: when it disappears, go to Sign in with
+  /// a note, not to the Declined screen.
+  void expectOwnDeletion() => _deletingOwn = true;
+
+  /// The deletion did not happen (wrong password, refused): back to normal.
+  void cancelOwnDeletion() => _deletingOwn = false;
+
+  /// The deletion succeeded (the app may not have noticed the account go yet); the
+  /// caller signs out next. The flag stays on until then, so a late "account gone"
+  /// event can't show the Declined screen.
+  void ownDeletionDone() => _notice = 'Your account has been deleted.';
   bool _hadAccount = false;
   bool _syncAsked = false;
   StreamSubscription<User?>? _authSub;
@@ -81,6 +103,7 @@ class Session extends ChangeNotifier {
     _hadAccount = false;
     _syncAsked = false;
     if (user == null) {
+      _deletingOwn = false;
       _set(_removed ? SessionStage.removed : SessionStage.signedOut);
       return;
     }
@@ -111,7 +134,11 @@ class Session extends ChangeNotifier {
     _hadAccount = true;
     final account = Account.fromFirestore(snap);
     await _refreshTokenIfStale(user, account);
+    final before = _account;
     _account = account;
+    // a new role or reviewer flag: the screens (Admin row, admin routes) follow
+    final rightsChanged = before != null &&
+        (before.role != account.role || before.reviewer != account.reviewer);
 
     // the email link was clicked while the app was closed: tell the server once
     if (account.status == AccountStatus.unverified && user.emailVerified && !_syncAsked) {
@@ -127,6 +154,7 @@ class Session extends ChangeNotifier {
       // a status this app version doesn't know: never treated as a member
       null => SessionStage.pending,
     });
+    if (rightsChanged) notifyListeners();
   }
 
   /// The token's claims (and confirmed-email flag) must match the account; if not,
@@ -156,7 +184,8 @@ class Session extends ChangeNotifier {
       return false;
     } on FirebaseAuthException catch (e) {
       if (_goneCodes.contains(e.code)) {
-        _removed = live;
+        _removed = live && !_deletingOwn;
+        if (_deletingOwn) _notice = 'Your account has been deleted.';
         await _auth.signOut(); // → _onUser(null) → removed (live) or signed out
         return true;
       }
