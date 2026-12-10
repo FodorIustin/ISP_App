@@ -11,10 +11,9 @@ class WaitingApprovalScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final name = ref.read(sessionProvider).account?.name ?? '';
     return AuthPage(
       icon: Icons.hourglass_top_rounded,
-      title: name.isEmpty ? 'Thank you!' : 'Thank you, $name!',
+      title: 'Waiting for approval',
       subtitle: 'Your email is confirmed. An ISP admin will review your request. '
           "You can close the app: once you're approved, it opens straight to the home screen.",
       children: [

@@ -87,9 +87,11 @@ class Session extends ChangeNotifier {
     _removed = false;
     _set(SessionStage.loading);
 
-    // A person who was declined or removed while the app was closed still has a saved
-    // sign-in on this phone: ask Firebase whether the account still exists.
-    if (await _isGone(user)) return;
+    // A sign-in saved on this phone may be stale: the account was deleted (declined or
+    // removed while the app was closed; re-seeded emulators make new ids, see
+    // scripts/seed-map-emulators.js). Then: signed out, back to Sign in. (iOS keeps
+    // saved sign-ins in the keychain even when the app is deleted.)
+    if (await _isGone(user, live: false)) return;
 
     _accountSub = _db.doc('accounts/${user.uid}').snapshots().listen(
           (snap) => _enqueue(() => _onAccount(user, snap)),
@@ -102,7 +104,7 @@ class Session extends ChangeNotifier {
     if (!snap.exists) {
       _account = null;
       // it existed and is gone: declined or removed (or a sign-up never finished)
-      if (_hadAccount && await _isGone(user)) return;
+      if (_hadAccount && await _isGone(user, live: true)) return;
       _set(SessionStage.needsProfile);
       return;
     }
@@ -143,23 +145,29 @@ class Session extends ChangeNotifier {
   }
 
   static const _goneCodes = {'user-not-found', 'user-disabled'};
+  static const _invalidCodes = {'user-token-expired', 'invalid-user-token'};
 
-  /// Whether the account was deleted on the server; if so, signs out to "removed".
-  Future<bool> _isGone(User user) async {
+  /// Whether this sign-in is no longer usable; if so, signs out. [live]: the account
+  /// disappeared while the app was open, so the person is shown the Declined screen;
+  /// at start a stale sign-in simply leads to Sign in.
+  Future<bool> _isGone(User user, {required bool live}) async {
     try {
       await user.reload();
       return false;
     } on FirebaseAuthException catch (e) {
       if (_goneCodes.contains(e.code)) {
-        _removed = true;
-        await _auth.signOut(); // → _onUser(null) → removed
+        _removed = live;
+        await _auth.signOut(); // → _onUser(null) → removed (live) or signed out
         return true;
       }
-      if (e.code == 'user-token-expired') {
+      if (_invalidCodes.contains(e.code)) {
         await _auth.signOut(); // the sign-in is no longer valid: just sign in again
         return true;
       }
       return false; // offline and the like: carry on with what we have
+    } catch (e) {
+      debugPrint('session check: $e');
+      return false;
     }
   }
 

@@ -38,6 +38,12 @@ const { PASSWORD, ACCOUNTS } = require('./accounts-seed-data');
 const { USERS, PRIVACY } = require('./map-seed-data');
 const ONLINE = ['bg1', 'hu1', 'ro7', 'mn1']; // always online; Mongolia's must not show
 
+// New user ids on every run (login "ben" → id "ben-<run>"): a sign-in the app saved
+// before re-seeding then points at an id that no longer exists, so the app signs out
+// and shows Sign in. (Re-made with the same id, the emulator would keep accepting it.)
+const RUN = Date.now().toString(36);
+const uidOf = (login) => `${login}-${RUN}`;
+
 async function main() {
   for (const name of EMULATORS) {
     await fetch(`http://${process.env[name]}/`).catch(() => {
@@ -64,8 +70,9 @@ async function main() {
     ...ACCOUNTS,
   ];
   const accountDeps = { db, auth, timestamp: () => FieldValue.serverTimestamp(), log: () => {} };
-  for (const [uid, name, status, role, emailVerified, country, countryCode, cityId] of everyone) {
-    const email = `${uid}@example.com`;
+  for (const [login, name, status, role, emailVerified, country, countryCode, cityId] of everyone) {
+    const uid = uidOf(login);
+    const email = `${login}@example.com`;
     await auth.createUser({ uid, email, emailVerified, password: PASSWORD, displayName: name });
     const profile = { name, country, countryCode, cityId, language: 'English' };
     await db.doc(`accounts/${uid}`).set({
@@ -83,8 +90,8 @@ async function main() {
     await accountStore.syncClaims(accountDeps, uid); // their sign-in carries the state
   }
   // the unverified account's confirmation "email" (scripts/accounts-emulator.sh links)
-  for (const [uid, , , , emailVerified] of ACCOUNTS) {
-    if (!emailVerified) await auth.generateEmailVerificationLink(`${uid}@example.com`);
+  for (const [login, , , , emailVerified] of ACCOUNTS) {
+    if (!emailVerified) await auth.generateEmailVerificationLink(`${login}@example.com`);
   }
 
   // scheduled functions don't run in the emulators: the same code, called here
@@ -95,8 +102,8 @@ async function main() {
   };
   await mapStore.reconcileAll(db, deps);
 
-  for (const uid of ONLINE) {
-    await rtdb.ref(`status/${uid}`).set({
+  for (const login of ONLINE) {
+    await rtdb.ref(`status/${uidOf(login)}`).set({
       connections: { seed: true }, lastChanged: admin.database.ServerValue.TIMESTAMP,
     });
   }
@@ -112,8 +119,8 @@ async function main() {
   }
 
   console.log(`Seeded ${USERS.length} map teachers and ${ACCOUNTS.length} test accounts (password ${PASSWORD}):`);
-  for (const [uid, name, status, role] of ACCOUNTS) {
-    console.log(`  ${uid}@example.com`.padEnd(30) + `${name}, ${status}${status === 'approved' ? ` ${role}` : ''}`);
+  for (const [login, name, status, role] of ACCOUNTS) {
+    console.log(`  ${login}@example.com`.padEnd(30) + `${name}, ${status}${status === 'approved' ? ` ${role}` : ''}`);
   }
   console.log('What the app can read (mapStats):');
   for (const d of (await db.collection('mapStats').get()).docs) {

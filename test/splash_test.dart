@@ -13,7 +13,7 @@ void main() {
         path: '/splash',
         builder: (_, _) => SplashScreen(findRoute: findRoute, signOut: signOut ?? () async {}),
       ),
-      for (final p in ['/home', '/language'])
+      for (final p in ['/home', '/sign-in'])
         GoRoute(path: p, builder: (_, _) => Text('at $p', textDirection: TextDirection.ltr)),
     ]);
     addTearDown(router.dispose);
@@ -51,6 +51,6 @@ void main() {
         signOut: () async => throw Exception('no network'));
     await tester.tap(find.text('Sign in again'));
     await frames(tester);
-    expect(find.text('at /language'), findsOneWidget);
+    expect(find.text('at /sign-in'), findsOneWidget);
   });
 }

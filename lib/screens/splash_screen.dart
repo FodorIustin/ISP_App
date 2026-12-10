@@ -155,7 +155,7 @@ class _SplashScreenState extends State<SplashScreen>
     } catch (e) {
       debugPrint('splash sign-out: $e'); // the sign-in replaces the session anyway
     }
-    if (mounted) context.go('/language');
+    if (mounted) context.go('/sign-in'); // the language stays as chosen
   }
 
   @override
