@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/languages.dart';
+
 class LanguageScreen extends StatefulWidget {
   const LanguageScreen({super.key});
 
@@ -12,30 +14,12 @@ class LanguageScreen extends StatefulWidget {
 class _LanguageScreenState extends State<LanguageScreen> {
   String? _selected;
 
-  static const _languages = [
-    ('English', '🇬🇧'),
-    ('Romanian', '🇷🇴'),
-    ('Polish', '🇵🇱'),
-    ('German', '🇩🇪'),
-    ('Hungarian', '🇭🇺'),
-    ('Czech', '🇨🇿'),
-    ('Slovak', '🇸🇰'),
-    ('Bulgarian', '🇧🇬'),
-    ('Ukrainian', '🇺🇦'),
-    ('Russian', '🇷🇺'),
-    ('Spanish', '🇪🇸'),
-    ('Portuguese', '🇵🇹'),
-    ('Albanian', '🇦🇱'),
-    ('Armenian', '🇦🇲'),
-    ('Greek', '🇬🇷'),
-    ('Dutch', '🇳🇱'),
-    ('Macedonian', '🇲🇰'),
-  ];
+  static const _languages = appLanguages;
 
   Future<void> _onContinue() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('selected_language', _selected!);
-    if (mounted) context.go('/access-code');
+    await prefs.setString(selectedLanguageKey, _selected!);
+    if (mounted) context.go('/sign-in');
   }
 
   @override

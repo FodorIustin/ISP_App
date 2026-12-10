@@ -296,6 +296,7 @@ exports.refreshMapCountry = onCall(
 // Accounts, roles and approval (docs/accounts.md). Logic: accounts/*.js. Status, role
 // and reviewer flag live in each person's sign-in token (custom claims), set only here.
 const { applyAdminEmails } = require('./accounts/admin_emails');
+const signup = require('./accounts/signup');
 
 const ACCOUNTS = {
   region: 'us-central1',
@@ -319,10 +320,33 @@ function accountDeps() {
       },
       setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
     },
+    places: require('./map/places.json'), // countries and cities a sign-up may choose
     timestamp: () => FieldValue.serverTimestamp(),
     log: (...a) => console.log(...a),
   };
 }
+
+// Callables for one's own account. Open to anyone signed in (the person is not a member
+// yet); each one only ever touches the caller's own account.
+function accountCallable(fn) {
+  return onCall(
+    { region: ACCOUNTS.region, serviceAccount: ACCOUNTS.serviceAccount, maxInstances: 5 },
+    async (request) => {
+      try {
+        return await fn(request, accountDeps());
+      } catch (e) {
+        if (e instanceof RequestError) throw new HttpsError(e.code, e.message);
+        console.error(e);
+        throw new HttpsError('internal', 'account request failed');
+      }
+    },
+  );
+}
+
+// the sign-up form's answers and consent → accounts/{uid} ("unverified")
+exports.completeSignUp = accountCallable((req, deps) => signup.completeSignUp(req.auth, req.data, deps));
+// email confirmed? → "pending" (or an approved admin, config/adminEmails)
+exports.syncMyAccount = accountCallable((req, deps) => signup.syncMyAccount(req.auth, deps));
 
 // config/adminEmails changed (in the Firebase console): everyone listed with a confirmed
 // email becomes an approved admin. Taking someone off the list changes nothing.

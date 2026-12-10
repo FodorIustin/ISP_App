@@ -1,68 +1,116 @@
-import 'dart:io';
-
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
+import '../config/policy.dart';
+
+/// Email + password accounts (docs/accounts.md). The account's status and role are
+/// kept by the server (functions/accounts); this only signs in and out and asks the
+/// server to record sign-up answers and check the email confirmation.
 class AuthService {
-  final _auth = FirebaseAuth.instance;
-  final _firestore = FirebaseFirestore.instance;
-  final _storage = FirebaseStorage.instance;
-  Future<bool> checkAccessCode(String code) async {
-    final doc =
-        await _firestore.collection('config').doc('accessCode').get();
-    return doc.exists && doc.data()?['code'] == code;
-  }
+  AuthService({FirebaseAuth? auth, FirebaseFunctions? functions})
+      : _authOverride = auth,
+        _functionsOverride = functions;
 
-  Future<UserCredential?> signInWithGoogle() async {
-    try {
-      final googleUser = await GoogleSignIn.instance.authenticate();
-      final idToken = googleUser.authentication.idToken;
-      final credential = GoogleAuthProvider.credential(idToken: idToken);
-      return await _auth.signInWithCredential(credential);
-    } catch (_) {
-      return null;
-    }
-  }
+  final FirebaseAuth? _authOverride;
+  final FirebaseFunctions? _functionsOverride;
+  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
+  // same region as the functions (functions/index.js ACCOUNTS.region)
+  FirebaseFunctions get _functions =>
+      _functionsOverride ?? FirebaseFunctions.instanceFor(region: 'us-central1');
 
-  Future<bool> hasProfile(String uid) async {
-    final doc = await _firestore.collection('users').doc(uid).get();
-    return doc.exists;
-  }
+  Future<void> signIn(String email, String password) =>
+      _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
 
-  Future<void> saveProfile({
-    required String uid,
+  /// Creates the sign-in (email + password) only; [completeSignUp] stores the rest.
+  Future<void> createLogin(String email, String password) =>
+      _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+
+  /// The sign-up form's answers and consent → the private account (server side).
+  Future<void> completeSignUp({
     required String name,
     required String country,
-    required String? countryCode,
-    String? cityId,
+    required String countryCode,
+    required String? cityId,
     required String language,
-    String? photoPath,
+    required bool consent,
   }) async {
-    String? photoUrl;
-    if (photoPath != null) {
-      final ref = _storage.ref('users/$uid/profile.jpg');
-      await ref.putFile(File(photoPath));
-      photoUrl = await ref.getDownloadURL();
-    }
-    await _firestore.collection('users').doc(uid).set({
-      'uid': uid,
+    await _functions.httpsCallable('completeSignUp').call<dynamic>({
       'name': name,
       'country': country,
       'countryCode': countryCode,
       'cityId': cityId,
       'language': language,
-      'photoUrl': photoUrl,
-      'points': 0,
-      'createdAt': FieldValue.serverTimestamp(),
+      'consent': consent,
+      'policyVersion': policyVersion,
     });
   }
 
-  Future<void> signOut() async {
-    await Future.wait([
-      _auth.signOut(),
-      GoogleSignIn.instance.signOut(),
-    ]);
+  Future<void> sendConfirmationEmail() async => _auth.currentUser?.sendEmailVerification();
+
+  /// Asks Firebase whether the email is confirmed now; if so, tells the server, which
+  /// turns the account into a request for the admins. → confirmed?
+  Future<bool> checkEmailConfirmed() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    await user.reload();
+    if (!(_auth.currentUser?.emailVerified ?? false)) return false;
+    await syncMyAccount();
+    return true;
   }
+
+  Future<void> syncMyAccount() async {
+    await _functions.httpsCallable('syncMyAccount').call<dynamic>();
+  }
+
+  /// Never says whether the email has an account (see [AuthMessages.reset]).
+  Future<void> sendPasswordReset(String email) =>
+      _auth.sendPasswordResetEmail(email: email.trim());
+
+  Future<void> signOut() => _auth.signOut();
+}
+
+/// What the person is told when something goes wrong. Sign-in and password reset
+/// never reveal whether an email has an account (with Firebase's email enumeration
+/// protection the server doesn't say either).
+class AuthMessages {
+  static const wrongCredentials = 'Email or password is incorrect.';
+  static const badEmail = 'Please enter a valid email address.';
+  static const tooMany =
+      'Too many attempts. Please wait a few minutes, or reset your password.';
+  static const offline = 'No connection. Check your internet and try again.';
+  static const generic = 'Something went wrong. Please try again.';
+  static const resetSent =
+      'If an account exists for this email, we have sent a link to reset the password. '
+      'Check your inbox and spam folder.';
+  static const emailTaken =
+      "We couldn't create an account with this email. If you already have one, sign in "
+      'or reset your password.';
+  static const weakPassword = "This password doesn't meet the rules below.";
+
+  static String _common(String code) => switch (code) {
+        'invalid-email' => badEmail,
+        'too-many-requests' => tooMany,
+        'network-request-failed' => offline,
+        _ => generic,
+      };
+
+  /// Sign in: every "this account / this password" case gets the same answer.
+  static String signIn(String code) => switch (code) {
+        'invalid-credential' || 'wrong-password' || 'user-not-found' || 'user-disabled' ||
+        'invalid-login-credentials' =>
+          wrongCredentials,
+        _ => _common(code),
+      };
+
+  /// Password reset: null = show [resetSent], whether or not the email has an account.
+  static String? reset(String code) => switch (code) {
+        'invalid-email' || 'too-many-requests' || 'network-request-failed' => _common(code),
+        _ => null,
+      };
+
+  static String signUp(String code) => switch (code) {
+        'email-already-in-use' => emailTaken,
+        'weak-password' || 'password-does-not-meet-requirements' => weakPassword,
+        _ => _common(code),
+      };
 }

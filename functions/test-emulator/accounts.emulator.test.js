@@ -79,3 +79,59 @@ test('config/adminEmails: a confirmed person becomes an approved admin; others w
   assert.equal((await auth.getUser(bob.uid)).customClaims, undefined);
   assert.equal((await db.doc(`users/${bob.uid}`).get()).exists, false);
 });
+
+// ── sign-up, the way the app does it ────────────────────────────────────────
+const AUTH_API = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1`;
+const FN = `http://127.0.0.1:5001/${PROJECT}/us-central1`;
+const post = async (url, body, token) => {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  return r.json();
+};
+const callFn = (name, data, token) => post(`${FN}/${name}`, { data }, token);
+const claimsOf = (idToken) => JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url'));
+async function freshToken(refreshToken) {
+  const r = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/securetoken.googleapis.com/v1/token?key=fake`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=refresh_token&refresh_token=${refreshToken}`,
+  });
+  return (await r.json()).id_token;
+}
+
+test('sign-up: unverified → email link → pending, with fresh claims', async () => {
+  const email = 'new.person@example.com';
+  const user = await post(`${AUTH_API}/accounts:signUp?key=fake`, { email, password: 'newpass12', returnSecureToken: true });
+
+  const form = {
+    name: 'New Person', country: 'Romania', countryCode: 'RO', cityId: null, language: 'English',
+    consent: true, policyVersion: require('../accounts/signup').SIGNUP.policyVersion,
+  };
+  assert.deepEqual((await callFn('completeSignUp', form, user.idToken)).result,
+    { status: 'unverified', created: true });
+  assert.equal((await callFn('completeSignUp', { ...form, name: 'Someone Else' }, user.idToken)).result.created,
+    false, 'a second call changes nothing');
+  assert.equal((await callFn('requestTranslation', { documentId: 'x', lang: 'ro' }, user.idToken)).error.status,
+    'PERMISSION_DENIED', 'not a member yet');
+
+  await post(`${AUTH_API}/accounts:sendOobCode?key=fake`, { requestType: 'VERIFY_EMAIL', idToken: user.idToken });
+  assert.deepEqual((await callFn('syncMyAccount', {}, user.idToken)).result, { status: 'unverified' },
+    'link not clicked yet');
+
+  // "click" the link in the email
+  const codes = (await (await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/oobCodes`)).json()).oobCodes;
+  const link = codes.filter((c) => c.email === email && c.requestType === 'VERIFY_EMAIL').pop().oobLink;
+  assert.equal((await fetch(link)).status, 200);
+
+  assert.deepEqual((await callFn('syncMyAccount', {}, user.idToken)).result, { status: 'pending' });
+  const claims = claimsOf(await freshToken(user.refreshToken));
+  assert.equal(claims.status, 'pending');
+  assert.equal(claims.email_verified, true);
+  const acc = (await db.doc(`accounts/${user.localId}`).get()).data();
+  assert.equal(acc.status, 'pending');
+  assert.ok(acc.consentAt && acc.verifiedAt);
+  assert.equal((await db.doc(`users/${user.localId}`).get()).exists, false, 'public only once approved');
+});

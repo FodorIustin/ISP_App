@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
 import 'firebase_options.dart';
-import 'screens/access_code_screen.dart';
+import 'screens/auth/account_state_screens.dart';
+import 'screens/auth/confirm_email_screen.dart';
+import 'screens/auth/forgot_password_screen.dart';
+import 'screens/auth/sign_in_screen.dart';
+import 'screens/auth/sign_up_screen.dart';
 import 'screens/change_language_screen.dart';
 import 'screens/country_detail_screen.dart';
 import 'screens/document_translate_screen.dart';
@@ -17,9 +20,6 @@ import 'screens/lesson_complete_screen.dart';
 import 'screens/lesson_detail_screen.dart';
 import 'screens/lesson_questions_screen.dart';
 import 'screens/lesson_results_screen.dart';
-import 'screens/login_screen.dart';
-import 'screens/register_auth_screen.dart';
-import 'screens/register_profile_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/conversations_screen.dart';
 import 'screens/splash_screen.dart';
@@ -27,10 +27,16 @@ import 'screens/upload_document_screen.dart';
 import 'screens/user_profile_screen.dart';
 import 'screens/world_map_screen.dart';
 import 'services/emulators.dart';
+import 'services/session.dart';
+import 'services/session_routes.dart';
 import 'widgets/main_shell.dart';
 
 final _router = GoRouter(
   initialLocation: '/splash',
+  // every navigation is checked against the account's state (session_routes.dart): a
+  // pending person can only see "Waiting", a signed-out one only the sign-in screens…
+  refreshListenable: appSession,
+  redirect: (context, state) => redirectFor(appSession.stage, state.matchedLocation),
   routes: [
     GoRoute(
       path: '/splash',
@@ -41,20 +47,33 @@ final _router = GoRouter(
       builder: (context, state) => const LanguageScreen(),
     ),
     GoRoute(
-      path: '/access-code',
-      builder: (context, state) => const AccessCodeScreen(),
+      path: '/sign-in',
+      builder: (context, state) => const SignInScreen(),
     ),
     GoRoute(
-      path: '/register-auth',
-      builder: (context, state) => const RegisterAuthScreen(),
+      path: '/sign-up',
+      builder: (context, state) => const SignUpScreen(),
     ),
     GoRoute(
-      path: '/register-profile',
-      builder: (context, state) => const RegisterProfileScreen(),
+      path: '/forgot-password',
+      builder: (context, state) =>
+          ForgotPasswordScreen(initialEmail: state.extra is String ? state.extra! as String : ''),
     ),
     GoRoute(
-      path: '/login',
-      builder: (context, state) => const LoginScreen(),
+      path: '/confirm-email',
+      builder: (context, state) => const ConfirmEmailScreen(),
+    ),
+    GoRoute(
+      path: '/waiting',
+      builder: (context, state) => const WaitingApprovalScreen(),
+    ),
+    GoRoute(
+      path: '/suspended',
+      builder: (context, state) => const SuspendedScreen(),
+    ),
+    GoRoute(
+      path: '/declined',
+      builder: (context, state) => const DeclinedScreen(),
     ),
     GoRoute(
       path: '/change-language',
@@ -150,9 +169,6 @@ void main() async {
     );
     await dropEmulatorSession();
   }
-  await GoogleSignIn.instance.initialize(
-    clientId: '30164116362-7dru1hifp7gqkeoisecca55jnefersip.apps.googleusercontent.com',
-  );
   runApp(const ProviderScope(child: MyApp()));
 }
 

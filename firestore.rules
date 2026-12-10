@@ -13,6 +13,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Private accounts (functions/accounts): status, role, sign-up answers, consent.
+    // The person reads their own (to show the right screen); only the server writes.
+    // Phase 3 adds admin access and tightens everything else.
+    match /accounts/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     match /users/{uid} {
       allow read: if request.auth != null;
       allow write: if request.auth != null

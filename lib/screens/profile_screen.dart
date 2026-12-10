@@ -453,7 +453,7 @@ class _AccountSection extends StatelessWidget {
                 labelColor: const Color(0xffE24B4A),
                 onTap: () async {
                   await AuthService().signOut();
-                  if (context.mounted) context.go('/language');
+                  if (context.mounted) context.go('/sign-in');
                 },
               ),
             ],

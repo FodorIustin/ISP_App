@@ -1,9 +1,10 @@
-// Fills the LOCAL EMULATORS with test teachers for the world map. It cannot touch the
+// Fills the LOCAL EMULATORS with test teachers for the world map, and one test account
+// in each state (scripts/accounts-seed-data.js). It cannot touch the
 // real project: the project is always the emulator-only "demo-ispapp", no key is loaded,
 // and it refuses to run unless every emulator address is set and is on this computer.
 //   scripts/map-emulators.sh          (in another terminal, first)
 //   scripts/seed-map-emulators.sh     (sets the addresses and runs this)
-// Safe to run again: it clears the emulators' map data first. Close the app first.
+// Safe to run again: it clears the emulators' data and accounts first. Close the app first.
 'use strict';
 
 const PROJECT = 'demo-ispapp';
@@ -29,8 +30,10 @@ const admin = req('firebase-admin');
 const { FieldValue } = req('firebase-admin/firestore');
 const mapStore = req('./map/store');
 const { normalisePrivacy } = req('./map/logic');
+const accountStore = req('./accounts/store');
 
-const PASSWORD = 'emulator';
+// one password for every test account (8+ characters, a letter and a number)
+const { PASSWORD, ACCOUNTS } = require('./accounts-seed-data');
 // who the test teachers are and where (also checked by functions/test/seed_data.test.js)
 const { USERS, PRIVACY } = require('./map-seed-data');
 const ONLINE = ['bg1', 'hu1', 'ro7', 'mn1']; // always online; Mongolia's must not show
@@ -48,17 +51,40 @@ async function main() {
 
   await rtdb.ref().set(null);
   await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/accounts`,
+    { method: 'DELETE' });
   await new Promise((r) => setTimeout(r, 1500)); // let the triggers of that finish
 
   // config first: the public documents must never exist without it
   await db.doc('config/mapPrivacy').set(PRIVACY);
-  for (const [uid, name, country, countryCode, cityId] of USERS) {
-    const account = { email: `${uid}@example.com`, password: PASSWORD, displayName: name };
-    await auth.updateUser(uid, account).catch(() => auth.createUser({ uid, ...account }));
-    await db.doc(`users/${uid}`).set({
-      uid, name, country, countryCode, cityId, language: 'English', photoUrl: null, points: 0,
-      createdAt: FieldValue.serverTimestamp(),
+  // the map's test teachers are approved members; then one account in each state
+  const everyone = [
+    ...USERS.map(([uid, name, country, countryCode, cityId]) =>
+      [uid, name, 'approved', 'teacher', true, country, countryCode, cityId]),
+    ...ACCOUNTS,
+  ];
+  const accountDeps = { db, auth, timestamp: () => FieldValue.serverTimestamp(), log: () => {} };
+  for (const [uid, name, status, role, emailVerified, country, countryCode, cityId] of everyone) {
+    const email = `${uid}@example.com`;
+    await auth.createUser({ uid, email, emailVerified, password: PASSWORD, displayName: name });
+    const profile = { name, country, countryCode, cityId, language: 'English' };
+    await db.doc(`accounts/${uid}`).set({
+      email, status, role, reviewer: false, profile,
+      consentAt: FieldValue.serverTimestamp(), policyVersion: 'seed',
+      createdAt: FieldValue.serverTimestamp(), claimsVersion: 0,
+      ...(emailVerified ? { verifiedAt: FieldValue.serverTimestamp() } : {}),
     });
+    if (status === 'approved' || status === 'suspended') { // members have a public profile
+      await db.doc(`users/${uid}`).set({
+        uid, name, country, countryCode, cityId, language: 'English', photoUrl: null, points: 0,
+        status, createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    await accountStore.syncClaims(accountDeps, uid); // their sign-in carries the state
+  }
+  // the unverified account's confirmation "email" (scripts/accounts-emulator.sh links)
+  for (const [uid, , , , emailVerified] of ACCOUNTS) {
+    if (!emailVerified) await auth.generateEmailVerificationLink(`${uid}@example.com`);
   }
 
   // scheduled functions don't run in the emulators: the same code, called here
@@ -85,7 +111,11 @@ async function main() {
     await new Promise((r) => setTimeout(r, 200));
   }
 
-  console.log(`Seeded ${USERS.length} users in the emulators. What the app can read (mapStats):`);
+  console.log(`Seeded ${USERS.length} map teachers and ${ACCOUNTS.length} test accounts (password ${PASSWORD}):`);
+  for (const [uid, name, status, role] of ACCOUNTS) {
+    console.log(`  ${uid}@example.com`.padEnd(30) + `${name}, ${status}${status === 'approved' ? ` ${role}` : ''}`);
+  }
+  console.log('What the app can read (mapStats):');
   for (const d of (await db.collection('mapStats').get()).docs) {
     const { updatedAt, ...shown } = d.data(); // eslint-disable-line no-unused-vars
     console.log(`  ${d.id} ${JSON.stringify(shown)}`);

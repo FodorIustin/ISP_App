@@ -1,8 +1,11 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/languages.dart';
 import '../services/auth_service.dart';
+import '../services/session.dart';
+import '../services/session_routes.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, this.findRoute = _findRoute, this.signOut = _signOut});
@@ -11,10 +14,14 @@ class SplashScreen extends StatefulWidget {
   final Future<String> Function() findRoute;
   final Future<void> Function() signOut;
 
+  /// Waits until the account's state is known, then picks its screen (first run:
+  /// the language screen).
   static Future<String> _findRoute() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return '/language';
-    return await AuthService().hasProfile(user.uid) ? '/home' : '/register-profile';
+    appSession.start();
+    await appSession.known;
+    final prefs = await SharedPreferences.getInstance();
+    return startRouteFor(appSession.stage,
+        languageChosen: prefs.getString(selectedLanguageKey) != null);
   }
 
   static Future<void> _signOut() => AuthService().signOut();

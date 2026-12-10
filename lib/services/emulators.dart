@@ -63,7 +63,7 @@ Future<void> startWithEmulators() async {
   const email = '$_emulatorUser$emulatorEmailDomain';
   try {
     if (FirebaseAuth.instance.currentUser?.email != email) {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: 'emulator');
+      await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: 'emulator1');
     }
     debugPrint('EMULATORS: $emulatorProject, signed in as $email');
   } on FirebaseAuthException catch (e) {
