@@ -64,6 +64,17 @@ exports.onUserProgressDeleted = functions.firestore
 // (isp-doc-translate, Cloud Run Job "isp-translate"). Logic: translation/*.js.
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { requestTranslation, RequestError } = require('./translation/request');
+const accounts = require('./accounts/logic');
+
+// The uid of an approved member, for callables only members may use. Anyone else (not
+// signed in; unverified, pending, suspended) is refused here, before any work or cost.
+function approvedUid(request) {
+  try {
+    return accounts.memberUid(request.auth);
+  } catch (e) {
+    throw new HttpsError(e.code, e.message);
+  }
+}
 
 const TRANSLATION = {
   region: 'us-central1',          // same region as Firestore (nam5) and the job
@@ -103,7 +114,7 @@ exports.requestTranslation = onCall(
   { region: TRANSLATION.region, serviceAccount: TRANSLATION.serviceAccount, maxInstances: 10 },
   async (request) => {
     try {
-      return await requestTranslation(request.auth ? request.auth.uid : null, request.data, {
+      return await requestTranslation(approvedUid(request), request.data, {
         db: admin.firestore(),
         runJob,
         languages: offeredLanguages,
@@ -113,6 +124,7 @@ exports.requestTranslation = onCall(
         log: (...a) => console.log(...a),
       });
     } catch (e) {
+      if (e instanceof HttpsError) throw e;
       if (e instanceof RequestError) throw new HttpsError(e.code, e.message);
       console.error(e);
       throw new HttpsError('internal', 'translation request failed');
@@ -164,8 +176,9 @@ function callable(fn, extra = {}) {
       ...extra },
     async (request) => {
       try {
-        return await fn(request.auth ? request.auth.uid : null, request.data, documentDeps());
+        return await fn(approvedUid(request), request.data, documentDeps());
       } catch (e) {
+        if (e instanceof HttpsError) throw e;
         if (e instanceof RequestError) throw new HttpsError(e.code, e.message);
         console.error(e);
         throw new HttpsError('internal', 'request failed');
@@ -263,7 +276,7 @@ exports.refreshMapCountry = onCall(
     const db = admin.firestore();
     const deps = mapDeps();
     try {
-      const out = await refreshMapCountry(db, request.auth ? request.auth.uid : null, request.data, {
+      const out = await refreshMapCountry(db, approvedUid(request), request.data, {
         ...deps,
         now: () => Date.now(),
         recountCountry: (code) => mapStore.recountCountry(db, code, deps),
@@ -271,9 +284,54 @@ exports.refreshMapCountry = onCall(
       console.log('refreshMapCountry', out);
       return out;
     } catch (e) {
+      if (e instanceof HttpsError) throw e;
       if (e instanceof RequestError) throw new HttpsError(e.code, e.message);
       console.error(e);
       throw new HttpsError('internal', 'map refresh failed');
     }
+  },
+);
+
+// ------------------------------------------------------------------ accounts
+// Accounts, roles and approval (docs/accounts.md). Logic: accounts/*.js. Status, role
+// and reviewer flag live in each person's sign-in token (custom claims), set only here.
+const { applyAdminEmails } = require('./accounts/admin_emails');
+
+const ACCOUNTS = {
+  region: 'us-central1',
+  // isp-functions also needs "Firebase Authentication Admin" to set claims (deploy plan)
+  serviceAccount: 'isp-functions@ispapp-9f09d.iam.gserviceaccount.com',
+};
+
+function accountDeps() {
+  const auth = admin.auth();
+  return {
+    db: admin.firestore(),
+    auth: {
+      getUser: (uid) => auth.getUser(uid),
+      getUserByEmail: async (email) => {
+        try {
+          return await auth.getUserByEmail(email);
+        } catch (e) {
+          if (e && e.code === 'auth/user-not-found') return null;
+          throw e;
+        }
+      },
+      setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
+    },
+    timestamp: () => FieldValue.serverTimestamp(),
+    log: (...a) => console.log(...a),
+  };
+}
+
+// config/adminEmails changed (in the Firebase console): everyone listed with a confirmed
+// email becomes an approved admin. Taking someone off the list changes nothing.
+exports.onAdminEmailsWritten = onDocumentWritten(
+  { document: 'config/adminEmails', region: ACCOUNTS.region, serviceAccount: ACCOUNTS.serviceAccount },
+  async (event) => {
+    const after = event.data.after;
+    if (!after.exists) return;
+    const out = await applyAdminEmails(accountDeps(), after.data());
+    console.log('onAdminEmailsWritten', out.map((r) => r.outcome));
   },
 );

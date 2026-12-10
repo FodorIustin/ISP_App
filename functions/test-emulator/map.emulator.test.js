@@ -46,13 +46,15 @@ const data = async (path) => {
   return rest;
 };
 
-// an unsigned ID token: the emulators accept it, real Firebase never would
+// an unsigned ID token: the emulators accept it, real Firebase never would. An approved
+// member's claims (accounts): the map's callable refuses anyone else.
 function token(uid) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   return `${b64({ alg: 'none', typ: 'JWT' })}.${b64({
     iss: `https://securetoken.google.com/${PROJECT}`, aud: PROJECT, sub: uid, user_id: uid,
     iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: 'custom', identities: {} },
+    email_verified: true, status: 'approved', role: 'teacher', reviewer: false,
   })}.`;
 }
 const fsGet = (path, uid) => fetch(

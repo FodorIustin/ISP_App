@@ -26,3 +26,8 @@ test('every map function runs as isp-functions', () => {
       'isp-functions@ispapp-9f09d.iam.gserviceaccount.com', name);
   }
 });
+
+test('the accounts trigger runs as isp-functions (full address)', () => {
+  assert.equal(fns.onAdminEmailsWritten.__endpoint.serviceAccountEmail,
+    'isp-functions@ispapp-9f09d.iam.gserviceaccount.com');
+});
