@@ -72,7 +72,8 @@ function fakeDb(initial = {}) {
 
 function setup(users, extra = {}) {
   const initial = { ...extra };
-  for (const [uid, u] of Object.entries(users)) initial[`users/${uid}`] = u;
+  // approved members (the map counts nobody else), unless a test says otherwise
+  for (const [uid, u] of Object.entries(users)) initial[`users/${uid}`] = { status: 'approved', ...u };
   const db = fakeDb(initial);
   let clock = 1_000_000;
   const recounted = [];
@@ -101,6 +102,14 @@ function setup(users, extra = {}) {
 const RO = (cityId = null) => ({ country: 'Romania', countryCode: 'RO', cityId });
 
 // ── the one-country recount ────────────────────────────────────────────────
+
+test('recountCountry: suspended and pending people are not counted', async () => {
+  const { db, deps, pub } = setup({
+    a: RO('buc'), b: { ...RO('buc'), status: 'suspended' }, c: { ...RO('cluj'), status: 'pending' },
+  });
+  assert.deepEqual(await store.recountCountry(db, 'RO', deps), { country: 'RO', teachers: 1 });
+  assert.deepEqual(pub('RO'), { teachers: 1, online: 0, cities: { buc: 1 }, otherCities: 0 });
+});
 
 test('recountCountry: counts only that country, with the same rules as the hourly one', async () => {
   const { db, deps, pub } = setup({
@@ -189,7 +198,7 @@ test('a refused call (too soon) does not count as a refresh', async () => {
   const { db, deps, tick } = setup({ a: RO('buc') });
   await refreshMapCountry(db, 'a', {}, deps);
   tick(1000);
-  db.data['users/a'] = { country: 'Moldova', countryCode: 'MD', cityId: 'chis' };
+  db.data['users/a'] = { status: 'approved', country: 'Moldova', countryCode: 'MD', cityId: 'chis' };
   await assert.rejects(refreshMapCountry(db, 'a', {}, deps), { code: 'resource-exhausted' });
   tick(SETTINGS.minIntervalMs);
   // the move is still seen: both countries are recounted
@@ -202,7 +211,7 @@ test('moving country: the new one and the one left are both recounted', async ()
   await refreshMapCountry(db, 'b', {}, deps);
   assert.equal(pub('RO').teachers, 2);
   tick(SETTINGS.minIntervalMs);
-  db.data['users/a'] = { country: 'Moldova', countryCode: 'MD', cityId: 'chis' };
+  db.data['users/a'] = { status: 'approved', country: 'Moldova', countryCode: 'MD', cityId: 'chis' };
   assert.deepEqual(await refreshMapCountry(db, 'a', {}, deps), { countries: ['MD', 'RO'] });
   assert.deepEqual(pub('MD'), { teachers: 1, online: 0, cities: { chis: 1 }, otherCities: 0 });
   assert.deepEqual(pub('RO'), { teachers: 1, online: 0, cities: { cluj: 1 }, otherCities: 0 });

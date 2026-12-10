@@ -43,7 +43,9 @@ exports.onUserProgressDeleted = functions.firestore
 
       const totalToSubtract = readingPoints + answerPoints;
 
-      if (totalToSubtract > 0) {
+      // the account may be gone (deleting an account deletes its progress too)
+      const userExists = (await db.collection('users').doc(userId).get()).exists;
+      if (totalToSubtract > 0 && userExists) {
         const userRef = db.collection('users').doc(userId);
         batch.update(userRef, {
           points: admin.firestore.FieldValue
@@ -253,6 +255,14 @@ exports.reconcileMapStats = onSchedule(
   { schedule: '15 3 * * *', timeZone: 'Etc/UTC', region: MAP.region,
     serviceAccount: MAP.serviceAccount, timeoutSeconds: 300 },
   async () => {
+    // accounts first (unconfirmed after 7 days, unfinished deletions), so the map
+    // recount below never counts someone who is gone. A failure here must not stop
+    // the map from being fixed.
+    try {
+      await cleanupAccounts(accountDeps());
+    } catch (e) {
+      console.error('cleanupAccounts failed', e);
+    }
     console.log('reconcileMapStats', await mapStore.reconcileAll(admin.firestore(), mapDeps()));
   },
 );
@@ -297,6 +307,9 @@ exports.refreshMapCountry = onCall(
 // and reviewer flag live in each person's sign-in token (custom claims), set only here.
 const { applyAdminEmails } = require('./accounts/admin_emails');
 const signup = require('./accounts/signup');
+const accountAdmin = require('./accounts/admin');
+const { deleteAccountData } = require('./accounts/delete');
+const { cleanupAccounts } = require('./accounts/cleanup');
 
 const ACCOUNTS = {
   region: 'us-central1',
@@ -319,9 +332,31 @@ function accountDeps() {
         }
       },
       setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
+      deleteUser: (uid) => auth.deleteUser(uid),
+      listUsers: (max, pageToken) => auth.listUsers(max, pageToken),
     },
     places: require('./map/places.json'), // countries and cities a sign-up may choose
+    placeOf: (user) => mapLogic.placeOf(user, require('./map/places.json')),
+    recountCountry: (code) => mapStore.recountCountry(admin.firestore(), code, mapDeps()),
+    deleteAccountData: (uid) => deleteAccountData(deletionDeps(), uid),
+    now: () => Date.now(),
     timestamp: () => FieldValue.serverTimestamp(),
+    log: (...a) => console.log(...a),
+  };
+}
+
+// What deleting a person needs (accounts/delete.js)
+function deletionDeps() {
+  const db = admin.firestore();
+  return {
+    db,
+    rtdb: admin.database(),
+    bucket: admin.storage().bucket(),
+    auth: admin.auth(),
+    // counted offline now (the online counter), with the time of the deletion
+    presenceOffline: (uid) => mapStore.applyPresenceEvent(db, uid, { lastChanged: Date.now() }, mapDeps()),
+    recountCountry: (code) => mapStore.recountCountry(db, code, mapDeps()),
+    placeOf: (user) => mapLogic.placeOf(user, require('./map/places.json')),
     log: (...a) => console.log(...a),
   };
 }
@@ -330,7 +365,9 @@ function accountDeps() {
 // yet); each one only ever touches the caller's own account.
 function accountCallable(fn) {
   return onCall(
-    { region: ACCOUNTS.region, serviceAccount: ACCOUNTS.serviceAccount, maxInstances: 5 },
+    // deleting a person (decline, remove, delete my account) can take a while
+    { region: ACCOUNTS.region, serviceAccount: ACCOUNTS.serviceAccount, maxInstances: 5,
+      timeoutSeconds: 120 },
     async (request) => {
       try {
         return await fn(request, accountDeps());
@@ -359,3 +396,17 @@ exports.onAdminEmailsWritten = onDocumentWritten(
     console.log('onAdminEmailsWritten', out.map((r) => r.outcome));
   },
 );
+
+// Admin actions (accounts/admin.js). Each checks the caller is an approved admin, both
+// in their token and in their account as it is now.
+for (const [name, action] of [
+  ['approveAccount', 'approve'], ['declineAccount', 'decline'], ['setAccountRole', 'set_role'],
+  ['setAccountReviewer', 'set_reviewer'], ['suspendAccount', 'suspend'],
+  ['unsuspendAccount', 'unsuspend'], ['removeAccount', 'remove'],
+]) {
+  exports[name] = accountCallable((req, deps) => accountAdmin.adminAction(req.auth, action, req.data, deps));
+}
+exports.setSensitiveCountries = accountCallable(
+  (req, deps) => accountAdmin.setSensitiveCountries(req.auth, req.data, deps));
+// anyone signed in, for their own account, after entering their password again
+exports.deleteMyAccount = accountCallable((req, deps) => accountAdmin.deleteMyAccount(req.auth, deps));

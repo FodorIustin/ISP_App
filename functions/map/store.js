@@ -9,7 +9,7 @@
 'use strict';
 
 const {
-  isOnline, lastChangedOf, presenceDecision, placeOf, countTeachers, countOnline,
+  isOnline, lastChangedOf, presenceDecision, placeOf, countsAsTeacher, countTeachers, countOnline,
   derivePublic, signature,
 } = require('./logic');
 
@@ -55,6 +55,9 @@ async function applyPresenceEvent(db, uid, status, deps) {
     const decision = presenceDecision(stored, online, at);
     if (decision === 'stale') return decision;
     if (decision === 'same') {
+      // offline, and never seen online: nothing to record (e.g. the late event after a
+      // deleted account's presence was removed: it must not come back)
+      if (!stored && !online) return decision;
       // keep the newest time, so a later out-of-order event is recognised as stale
       if (!stored || at > (stored.lastChanged || 0)) {
         tx.set(presenceRef, { online, lastChanged: at, countryCode: (stored && stored.countryCode) || null });
@@ -66,7 +69,9 @@ async function applyPresenceEvent(db, uid, status, deps) {
     let code;
     if (decision === 'online') {
       const user = await tx.get(db.collection('users').doc(uid));
-      code = placeOf(user.exists ? user.data() : null, deps.places).countryCode;
+      const data = user.exists ? user.data() : null;
+      // someone not counted on the map (pending, suspended) is not counted online either
+      code = countsAsTeacher(data) ? placeOf(data, deps.places).countryCode : null;
     } else {
       code = (stored && stored.countryCode) || null;
     }
@@ -85,8 +90,7 @@ async function applyPresenceEvent(db, uid, status, deps) {
 
 async function readUsers(db) {
   // one read per user; only the fields the map needs
-  // TODO(approval): add the approval field here once it exists (see logic.countsAsTeacher)
-  const snap = await db.collection('users').select('country', 'countryCode', 'cityId').get();
+  const snap = await db.collection('users').select('country', 'countryCode', 'cityId', 'status').get();
   return snap.docs.map((d) => d.data());
 }
 
@@ -156,7 +160,7 @@ function namesOf(code, places) {
  */
 async function recountCountry(db, code, deps) {
   const users = db.collection('users');
-  const fields = ['country', 'countryCode', 'cityId'];
+  const fields = ['country', 'countryCode', 'cityId', 'status'];
   const found = new Map();
   for (const d of (await users.where('countryCode', '==', code).select(...fields).get()).docs) {
     found.set(d.id, d.data());
@@ -166,7 +170,8 @@ async function recountCountry(db, code, deps) {
     const q = users.where('country', 'in', names.slice(i, i + 30)).select(...fields);
     for (const d of (await q.get()).docs) found.set(d.id, d.data());
   }
-  const mine = [...found.values()].filter((u) => placeOf(u, deps.places).countryCode === code);
+  const mine = [...found.values()]
+    .filter((u) => countsAsTeacher(u) && placeOf(u, deps.places).countryCode === code);
   const want = countTeachers(mine, deps.places).get(code) || { teachers: 0, cities: {} };
   await saveTeacherCounts(db, code, want, deps);
   return { country: code, teachers: want.teachers };

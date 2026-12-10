@@ -140,8 +140,94 @@ function logEntry(action, actor, target, details = {}) {
   };
 }
 
+// ── admin actions ───────────────────────────────────────────────────────────
+
+const ADMIN_ACTIONS = Object.freeze(['approve', 'decline', 'set_role', 'set_reviewer', 'suspend',
+  'unsuspend', 'remove']);
+
+const refuse = (code, message) => Object.assign(new Error(message), { code });
+
+/**
+ * Whether an admin may do [action] to [target] now. Throws an error with a callable
+ * error code, or returns nothing.
+ *   actorUid          the admin doing it (already checked to be an approved admin)
+ *   target            { uid, status, role } of the account acted on
+ *   approvedAdminUids every approved admin right now (read in the same transaction)
+ *   value             set_role: the new role; set_reviewer: true / false
+ * The last approved admin can never be removed, suspended or demoted, not even by
+ * themselves: there must always be someone who can approve people.
+ */
+function checkAdminAction({ action, actorUid, target, approvedAdminUids, value }) {
+  if (!ADMIN_ACTIONS.includes(action)) throw refuse('invalid-argument', 'Unknown action.');
+  const self = target.uid === actorUid;
+  const isApprovedAdmin = target.status === STATUS.APPROVED && target.role === 'admin';
+  const othersLeft = approvedAdminUids.filter((u) => u !== target.uid).length;
+  const lastAdminGuard = () => {
+    if (isApprovedAdmin && othersLeft === 0) {
+      throw refuse('failed-precondition', 'This is the last admin. Make someone else an admin first.');
+    }
+  };
+  const needStatus = (...allowed) => {
+    if (!allowed.includes(target.status)) {
+      throw refuse('failed-precondition', `Not possible for an account that is ${target.status}.`);
+    }
+  };
+
+  switch (action) {
+    case 'approve':
+      needStatus(STATUS.PENDING);
+      return;
+    case 'decline':
+      needStatus(STATUS.PENDING, STATUS.UNVERIFIED);
+      return;
+    case 'set_role':
+      needStatus(STATUS.APPROVED, STATUS.SUSPENDED);
+      if (!ROLES.includes(value)) throw refuse('invalid-argument', 'Unknown role.');
+      if (value === target.role) throw refuse('failed-precondition', 'They already have this role.');
+      if (target.role === 'admin') lastAdminGuard();
+      return;
+    case 'set_reviewer':
+      needStatus(STATUS.APPROVED, STATUS.SUSPENDED);
+      if (typeof value !== 'boolean') throw refuse('invalid-argument', 'reviewer must be true or false.');
+      return;
+    case 'suspend':
+      if (self) throw refuse('failed-precondition', "You can't suspend yourself.");
+      needStatus(STATUS.APPROVED);
+      lastAdminGuard();
+      return;
+    case 'unsuspend':
+      needStatus(STATUS.SUSPENDED);
+      return;
+    case 'remove':
+      if (self) throw refuse('failed-precondition', 'To delete your own account, use Delete my account.');
+      lastAdminGuard();
+      return;
+    default:
+      throw refuse('invalid-argument', 'Unknown action.');
+  }
+}
+
+/** Delete my account: refused only for the last approved admin. */
+function checkDeleteOwn({ account, uid, approvedAdminUids }) {
+  if (account && account.status === STATUS.APPROVED && account.role === 'admin'
+      && approvedAdminUids.filter((u) => u !== uid).length === 0) {
+    throw refuse('failed-precondition',
+      'You are the last admin. Make someone else an admin before deleting your account.');
+  }
+}
+
+/** The status an admin action leaves the account in (null = the account is deleted). */
+function statusAfter(action, before) {
+  const after = {
+    approve: STATUS.APPROVED, unsuspend: STATUS.APPROVED, suspend: STATUS.SUSPENDED,
+    decline: null, remove: null,
+  };
+  return action in after ? after[action] : before; // (`??` would turn null back into before)
+}
+
 module.exports = {
   STATUS, STATUSES, ROLES, TRANSITIONS, LOG_ACTIONS, SETTINGS,
   canTransition, claimsFor, isApprovedToken, isAdminToken, memberUid, normaliseEmail, adminEmailsOf,
   newPublicProfile, displayNameOf, logEntry,
+  ADMIN_ACTIONS, checkAdminAction, checkDeleteOwn, statusAfter,
 };

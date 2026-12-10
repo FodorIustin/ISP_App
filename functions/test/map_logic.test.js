@@ -50,8 +50,8 @@ test('places: what users wrote is checked', () => {
 
 test('counting teachers and online', () => {
   const users = [
-    { countryCode: 'RO', cityId: 'buc' }, { countryCode: 'RO', cityId: 'buc' },
-    { countryCode: 'RO', cityId: 'cluj' }, { country: 'Romania' }, { country: 'Atlantis' },
+    { status: 'approved', countryCode: 'RO', cityId: 'buc' }, { status: 'approved', countryCode: 'RO', cityId: 'buc' },
+    { status: 'approved', countryCode: 'RO', cityId: 'cluj' }, { status: 'approved', country: 'Romania' }, { status: 'approved', country: 'Atlantis' },
   ];
   const t = L.countTeachers(users, places);
   assert.deepEqual(t.get('RO'), { teachers: 4, cities: { buc: 2, cluj: 1 } });
@@ -116,4 +116,14 @@ test('places.json: the country aliases match the app (old and new names)', () =>
     'Romania', 'Spain', 'Ukraine', 'Russia']) {
     assert.ok(L.placeOf({ country: name }, real).countryCode, name);
   }
+});
+
+test('only approved members are counted (not pending, suspended or anything else)', () => {
+  const at = (status) => ({ status, countryCode: 'RO', cityId: 'buc' });
+  assert.equal(L.countsAsTeacher(at('approved')), true);
+  for (const status of ['pending', 'unverified', 'suspended', undefined, 'APPROVED']) {
+    assert.equal(L.countsAsTeacher(at(status)), false, String(status));
+  }
+  const t = L.countTeachers([at('approved'), at('suspended'), at('pending'), { countryCode: 'RO' }], places);
+  assert.deepEqual(t.get('RO'), { teachers: 1, cities: { buc: 1 } });
 });

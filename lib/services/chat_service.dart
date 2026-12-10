@@ -273,6 +273,8 @@ class ChatService {
     await batch.commit();
   }
 
+  /// Saved under the sender (chat_images/{chatId}/{uid}/…): Storage rules let only the
+  /// sender write there, and deleting an account finds its photos.
   Future<String?> uploadChatImage(String chatId, XFile imageFile) async {
     final uid = _uid;
     if (uid == null) return null;
@@ -281,10 +283,11 @@ class ChatService {
         .ref()
         .child('chat_images')
         .child(chatId)
+        .child(uid)
         .child('${DateTime.now().millisecondsSinceEpoch}.jpg');
 
     final bytes = await imageFile.readAsBytes();
-    await ref.putData(bytes);
+    await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
     return ref.getDownloadURL();
   }
 

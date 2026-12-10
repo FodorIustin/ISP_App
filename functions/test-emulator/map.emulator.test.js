@@ -89,7 +89,7 @@ test.before(async () => {
     k4: { country: 'Cambodia', countryCode: 'KH', cityId: CITY.pp },
   };
   const batch = db.batch();
-  for (const [uid, u] of Object.entries(users)) batch.set(db.doc(`users/${uid}`), { name: uid, ...u });
+  for (const [uid, u] of Object.entries(users)) batch.set(db.doc(`users/${uid}`), { name: uid, status: 'approved', ...u });
   batch.set(db.doc('config/translation'), { languages: [] });
   await batch.commit();
 });

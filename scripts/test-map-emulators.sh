@@ -1,6 +1,6 @@
 #!/bin/bash
 # World map: end-to-end tests of the Cloud Functions and security rules in the
-# Firebase Emulator Suite (Auth, Firestore, Realtime Database, Functions), on the
+# Firebase Emulator Suite (Auth, Firestore, Realtime Database, Storage, Functions), on the
 # offline-only project "demo-ispapp". Needs Java 21 (brew install openjdk@21).
 #   scripts/test-map-emulators.sh
 set -euo pipefail
@@ -12,5 +12,5 @@ if [ -d /opt/homebrew/opt/openjdk@21/bin ]; then
 fi
 java -version >/dev/null 2>&1 || { echo "Java 21 is needed: brew install openjdk@21"; exit 1; }
 
-firebase emulators:exec --project demo-ispapp --only auth,firestore,database,functions \
+firebase emulators:exec --project demo-ispapp --only auth,firestore,database,storage,functions \
   "cd functions && node --test --test-concurrency=1 test-emulator/*.test.js"

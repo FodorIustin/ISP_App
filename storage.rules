@@ -1,42 +1,71 @@
 rules_version = '2';
-// Storage security rules. Deployed with scripts/deploy-translation.sh (or
+// Storage security rules. Deployed with the functions (or
 // `firebase deploy --only storage`); edit here, not in the console.
 // Every folder the app uses is listed; anything else is closed to the app (the server is
 // not bound by these rules). memory/ and config/ belong to the translation server only.
+// As in firestore.rules, who is who comes only from the sign-in token's claims.
+// Tests: functions/test-emulator/rules.emulator.test.js.
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // profile photos (lib/services/auth_service.dart): everyone signed in sees them,
-    // only the owner writes
-    match /users/{uid}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
+    function approved() {
+      return request.auth != null
+        && request.auth.token.status == 'approved'
+        && request.auth.token.email_verified == true;
+    }
+    function isMe(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    // a photo, at most 10 MB
+    function isImage() {
+      return request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    // the same test as firestore.rules: group chats are open to members, a one-to-one
+    // chat (id "uidA_uidB") only to those two
+    function inChat(chatId) {
+      return chatId == 'global' || chatId.matches('country_.+')
+        || chatId.split('_').hasAny([request.auth.uid]);
     }
 
-    // photos sent in chats (lib/services/chat_service.dart)
-    match /chat_images/{allPaths=**} {
-      allow read, write: if request.auth != null;
+    // profile photos: members see them, only the owner changes them
+    match /users/{uid}/{allPaths=**} {
+      allow read: if approved();
+      allow write: if approved() && isMe(uid) && (request.resource == null || isImage());
+    }
+
+    // chat photos, saved under the sender: chat_images/{chatId}/{senderUid}/{file}.
+    // Readable by whoever can read the chat; written only by the sender, new files only
+    // (no replacing someone's photo after it was sent), never deleted by the app.
+    match /chat_images/{chatId}/{senderUid}/{fileName} {
+      allow read: if approved() && inChat(chatId);
+      allow create: if approved() && isMe(senderUid) && inChat(chatId) && isImage()
+        && resource == null;
+    }
+    // older photos (chat_images/{chatId}/{file}, before Milestone 1): read only
+    match /chat_images/{chatId}/{fileName} {
+      allow read: if approved() && inChat(chatId);
     }
 
     // uploads waiting to be published (functions: publishDocument checks the uploader
     // list and the real file type, then moves the file to documents/). Only the owner,
     // PDF or Word, at most 50 MB. Left-over files are deleted after 1 day.
     match /uploads/{uid}/{fileName} {
-      allow read, delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow read, delete: if approved() && isMe(uid);
+      allow create, update: if approved() && isMe(uid)
         && request.resource.size < 50 * 1024 * 1024
         && (request.resource.contentType == 'application/pdf'
             || request.resource.contentType ==
                'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     }
 
-    // original documents and their translations: read-only for signed-in users,
-    // written only by the server
+    // original documents and their translations: read-only for members, written only
+    // by the server
     match /documents/{documentId}/{allPaths=**} {
-      allow read: if request.auth != null;
+      allow read: if approved();
     }
     match /translations/{documentId}/{allPaths=**} {
-      allow read: if request.auth != null;
+      allow read: if approved();
     }
   }
 }

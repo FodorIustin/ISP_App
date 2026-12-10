@@ -1,73 +1,186 @@
 rules_version = '2';
-// Firestore security rules. Deployed with scripts/deploy-translation.sh (or
-// `firebase deploy --only firestore:rules`); edit here, not in the console.
+// Firestore security rules. Deployed with the functions (scripts/deploy-*.sh or
+// `firebase deploy --only firestore:rules`); edit here, never in the console.
 // The server (Cloud Functions, the translation job) is not bound by these rules.
+//
+// Who is who comes ONLY from the sign-in token's claims, set by Cloud Functions
+// (functions/accounts): status, role, reviewer. A document the app can write is never
+// trusted for that. Nothing is open to people who are not approved members, except
+// reading their own account (to show the right screen: confirm email, waiting…).
+// Tests: functions/test-emulator/rules.emulator.test.js.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Readable by everyone, except config/mapPrivacy (which countries ISP treats as
-    // sensitive must not leak). A separate deny rule would not work: if any rule
-    // allows a read, it is allowed, so the exception has to be in this condition.
-    match /config/{document} {
-      allow read: if document != 'mapPrivacy';
-      allow write: if false;
+    function signedIn() {
+      return request.auth != null;
+    }
+    // an approved member: approved claim AND a confirmed email
+    function approved() {
+      return signedIn()
+        && request.auth.token.status == 'approved'
+        && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return approved() && request.auth.token.role == 'admin';
+    }
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    // the fields an update changes
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
     }
 
-    // Private accounts (functions/accounts): status, role, sign-up answers, consent.
-    // The person reads their own (to show the right screen); only the server writes.
-    // Phase 3 adds admin access and tightens everything else.
+    // ── accounts ────────────────────────────────────────────────────────────
+    // Private accounts: status, role, sign-up answers, consent. Only the server writes:
+    // nobody can change their own status, role or consent.
     match /accounts/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if isMe(uid) || isAdmin();
+      allow write: if false;
+      // push tokens and the like (Phase 5): written by the server too
+      match /{sub=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // Who did what to whom (functions/accounts): admins read it, nobody writes it.
+    match /adminLog/{id} {
+      allow read: if isAdmin();
       allow write: if false;
     }
 
+    // Public profiles: created by the server when someone is approved. The person may
+    // change their profile fields (and, until Milestone 3 moves them to the server,
+    // their points and old-style online fields); never status, uid or createdAt.
     match /users/{uid} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && request.auth.uid == uid;
+      allow read: if approved();
+      allow create, delete: if false;
+      allow update: if approved() && isMe(uid)
+        && changed().hasOnly(['name', 'country', 'countryCode', 'cityId', 'photoUrl', 'language',
+                              'points', 'isOnline', 'lastSeen'])
+        && (!('name' in changed())
+            || (request.resource.data.name is string
+                && request.resource.data.name.size() > 0
+                && request.resource.data.name.size() <= 80));
     }
 
-    match /lessons/{lessonId} {
-      allow read: if request.auth != null;
+    // ── config ──────────────────────────────────────────────────────────────
+    // translation: the languages offered (members). mapPrivacy: which countries are
+    // sensitive (admins only; written by the setSensitiveCountries function).
+    // adminEmails: starter / emergency admins, no app access at all (console only).
+    match /config/{document} {
+      allow read: if (approved() && document == 'translation')
+        || (isAdmin() && document == 'mapPrivacy');
       allow write: if false;
     }
 
-    match /userProgress/{doc} {
-      allow read, write: if request.auth != null;
+    // ── lessons ─────────────────────────────────────────────────────────────
+    match /lessons/{lessonId} {
+      allow read: if approved();
+      allow write: if false;
     }
 
-    match /userAnswers/{doc} {
-      allow read, write: if request.auth != null;
+    // Progress and answers: members see everyone's (profiles, country pages); each
+    // writes only their own (document id starts with their uid, userId is theirs).
+    match /userProgress/{docId} {
+      allow read: if approved();
+      allow create, update: if approved()
+        && docId.matches(request.auth.uid + '_.+')
+        && request.resource.data.userId == request.auth.uid;
+      // by id: "reset lesson" may delete one that doesn't exist
+      allow delete: if approved() && docId.matches(request.auth.uid + '_.+');
+    }
+    match /userAnswers/{docId} {
+      allow read: if approved();
+      allow create, update: if approved()
+        && docId.matches(request.auth.uid + '_.+')
+        && request.resource.data.userId == request.auth.uid;
+      // by id: "reset lesson" may delete one that doesn't exist
+      allow delete: if approved() && docId.matches(request.auth.uid + '_.+');
+    }
+
+    // ── chats ───────────────────────────────────────────────────────────────
+    // Group chats ("global", "country_…") are open to every member. A one-to-one chat's
+    // id is the two people's uids joined by "_": only those two can see or write it.
+    function isGroupChat(chatId) {
+      return chatId == 'global' || chatId.matches('country_.+');
+    }
+    function inChat(chatId) {
+      return isGroupChat(chatId) || chatId.split('_').hasAny([request.auth.uid]);
     }
 
     match /chats/{chatId} {
-      allow read, write: if request.auth != null;
+      // by id for a single chat (it may not exist yet); a list only of one's own
+      // direct chats (query: participantIds array-contains me)
+      allow get: if approved() && inChat(chatId);
+      allow list: if approved() && request.auth.uid in resource.data.participantIds;
+      allow create: if approved() && (
+        (chatId == 'global' && request.resource.data.type == 'global')
+        || (chatId.matches('country_.+') && request.resource.data.type == 'country')
+        || (request.resource.data.type == 'direct'
+            && request.resource.data.participantIds is list
+            && request.resource.data.participantIds.size() == 2
+            && request.auth.uid in request.resource.data.participantIds
+            && (chatId == request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1]
+                || chatId == request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0])));
+      // sending a message updates the chat's preview, nothing else
+      allow update: if approved() && inChat(chatId)
+        && changed().hasOnly(['lastMessage', 'lastMessageAt']);
+      allow delete: if false;
+
+      // A message is sent as yourself, with your profile's name and country, now.
+      // Nobody edits or deletes messages (deleting an account removes them on the server).
+      match /messages/{messageId} {
+        allow read: if approved() && inChat(chatId);
+        allow create: if approved() && inChat(chatId)
+          && request.resource.data.keys().hasOnly(
+               ['senderId', 'senderName', 'senderCountry', 'text', 'imageUrl', 'createdAt', 'chatId'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.chatId == chatId
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.senderName
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          && request.resource.data.senderCountry
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.country
+          // a photo: only one this person uploaded to this chat (storage.rules)
+          && (!('imageUrl' in request.resource.data)
+              || (request.resource.data.imageUrl is string
+                  && request.resource.data.imageUrl.size() <= 2000
+                  && request.resource.data.imageUrl.matches(
+                       '.*/o/chat_images%2F' + chatId + '%2F' + request.auth.uid + '%2F[^/?]+([?].*)?')));
+        allow update, delete: if false;
+      }
     }
 
-    match /chats/{chatId}/messages/{messageId} {
-      allow read, write: if request.auth != null;
-    }
-
+    // ── documents and translations ──────────────────────────────────────────
     // Documents that can be translated. Only published ones are visible (a list query
-    // must filter status == "published"). Written only by the server for now.
+    // must filter status == "published"). Written only by the server.
     match /documents/{documentId} {
-      allow read: if request.auth != null
-        && resource.data.status == 'published';
+      allow read: if approved() && resource.data.status == 'published';
       allow write: if false;
     }
 
-    // Who may upload documents (scripts/add-uploader.sh). A user can only see whether
+    // Who may upload documents (scripts/add-uploader.sh). A member can only see whether
     // they themselves are on the list (to show the Upload button).
     match /uploaders/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if approved() && isMe(uid);
       allow write: if false;
     }
 
-    // World map (docs/world-map.md). Public aggregates, written only by the Cloud
-    // Functions, already filtered by the privacy rules (functions/map/logic.js).
-    // TODO(approval): tighten to approved users once approval exists.
+    // One record per (document, language), written only by the server
+    // (functions/translation, the translation job). Members follow its status.
+    match /translations/{recordId} {
+      allow read: if approved();
+      allow write: if false;
+    }
+
+    // ── world map (docs/world-map.md) ───────────────────────────────────────
+    // Public aggregates, written only by the Cloud Functions, already filtered by the
+    // privacy rules (functions/map/logic.js); counting approved members only.
     match /mapStats/{countryCode} {
-      allow read: if request.auth != null;
+      allow read: if approved();
       allow write: if false;
     }
     // Raw counters and who is online: server only, never readable by the app.
@@ -80,13 +193,6 @@ service cloud.firestore {
     // Instant-pin refreshes: when each user last asked and where they were counted.
     match /mapRefresh/{uid} {
       allow read, write: if false;
-    }
-
-    // One record per (document, language), written only by the server
-    // (functions/translation, the translation job). Signed-in users follow its status.
-    match /translations/{recordId} {
-      allow read: if request.auth != null;
-      allow write: if false;
     }
   }
 }

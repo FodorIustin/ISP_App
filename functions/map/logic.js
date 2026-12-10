@@ -70,9 +70,9 @@ function placeOf(user, places) {
 
 /** Whether a user counts on the map at all. */
 function countsAsTeacher(user) {
-  // TODO(approval): count only approved users once the approval field exists,
-  // e.g. `return user.approved === true;` (open question 4).
-  return !!user;
+  // only approved members (users/{uid}.status is a server-only copy of the account's
+  // status; a suspended person is not counted)
+  return !!user && user.status === 'approved';
 }
 
 /** users → Map(code → { teachers, cities: {cityId: n} }) (raw, before privacy). */

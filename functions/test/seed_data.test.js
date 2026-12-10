@@ -9,7 +9,9 @@ const L = require('../map/logic');
 const places = require('../map/places.json');
 const { USERS, PRIVACY } = require('../../scripts/map-seed-data');
 
-const users = USERS.map(([, name, country, countryCode, cityId]) => ({ name, country, countryCode, cityId }));
+// the seed makes them all approved members (scripts/seed-map-emulators.js)
+const users = USERS.map(([, name, country, countryCode, cityId]) =>
+  ({ name, country, countryCode, cityId, status: 'approved' }));
 const privacy = L.normalisePrivacy(PRIVACY);
 const published = new Map(
   [...L.countTeachers(users, places)].map(([code, c]) => [code, L.derivePublic(code, { ...c, online: 0 }, privacy)]),
