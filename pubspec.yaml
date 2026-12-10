@@ -24,6 +24,8 @@ dependencies:
   # world map: real-time "online now" (Realtime Database onDisconnect presence);
   # pinned like cloud_functions: the release that matches firebase_core 4.8
   firebase_database: 12.4.0
+  # push notifications (Phase 5); pinned: the release that matches firebase_core 4.8
+  firebase_messaging: 16.2.1
   # opens a translated document in the phone's own viewer
   url_launcher: ^6.3.1
   # picks a PDF or Word file to upload (Files / iCloud Drive; Android's file chooser)

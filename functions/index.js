@@ -310,6 +310,7 @@ const signup = require('./accounts/signup');
 const accountAdmin = require('./accounts/admin');
 const { deleteAccountData } = require('./accounts/delete');
 const { cleanupAccounts } = require('./accounts/cleanup');
+const push = require('./accounts/push');
 
 const ACCOUNTS = {
   region: 'us-central1',
@@ -410,3 +411,46 @@ exports.setSensitiveCountries = accountCallable(
   (req, deps) => accountAdmin.setSensitiveCountries(req.auth, req.data, deps));
 // anyone signed in, for their own account, after entering their password again
 exports.deleteMyAccount = accountCallable((req, deps) => accountAdmin.deleteMyAccount(req.auth, deps));
+
+// ── push notifications (accounts/push.js) ─────────────────────────────────
+
+// Real FCM in production. In the Functions emulator, a stand-in that records each
+// message in _pushOutbox (emulator only) instead of sending it: there is no FCM there.
+// A token starting with "gone-" answers like a device whose app was deleted.
+function pushMessaging() {
+  if (process.env.FUNCTIONS_EMULATOR !== 'true') return admin.messaging();
+  const db = admin.firestore();
+  return {
+    sendEachForMulticast: async (message) => {
+      const responses = message.tokens.map((t) => (t.startsWith('gone-')
+        ? { success: false, error: { code: 'messaging/registration-token-not-registered' } }
+        : { success: true }));
+      await db.collection('_pushOutbox').add({ ...message, at: FieldValue.serverTimestamp() });
+      return { responses, successCount: responses.filter((r) => r.success).length };
+    },
+  };
+}
+
+function pushDeps() {
+  return {
+    db: admin.firestore(),
+    messaging: pushMessaging(),
+    timestamp: () => FieldValue.serverTimestamp(),
+    log: (...a) => console.log(...a),
+  };
+}
+
+// someone's status changed: "New request" to the admins, "You're approved" to them
+exports.onAccountStatusChanged = onDocumentWritten(
+  { document: 'accounts/{uid}', region: ACCOUNTS.region, serviceAccount: ACCOUNTS.serviceAccount },
+  async (event) => {
+    const before = event.data.before.exists ? event.data.before.data() : null;
+    const after = event.data.after.exists ? event.data.after.data() : null;
+    if ((before && before.status) === (after && after.status)) return;
+    await push.sendForAccountChange(pushDeps(), event.params.uid, before, after);
+  },
+);
+
+// this device receives the signed-in person's notifications / stops (signing out)
+exports.registerPushToken = accountCallable((req) => push.registerPushToken(req.auth, req.data, pushDeps()));
+exports.unregisterPushToken = accountCallable((req) => push.unregisterPushToken(req.auth, req.data, pushDeps()));

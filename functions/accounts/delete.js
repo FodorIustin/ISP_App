@@ -5,7 +5,7 @@
 // What goes:
 //   Firebase Auth user (first: nothing new can be written by them after that)
 //   accounts/{uid} (with its sub-collections, e.g. push tokens), users/{uid},
-//   presence/{uid}, mapRefresh/{uid}, uploaders/{uid}, RTDB status/{uid}
+//   presence/{uid}, mapRefresh/{uid}, uploaders/{uid}, RTDB status/{uid}, push devices
 //   every chat message they sent, and its photo; their one-to-one conversations whole
 //   (both sides, with their photos); group chats' "last message" recomputed
 //   lesson progress and answers (userProgress, userAnswers)
@@ -111,6 +111,7 @@ async function deleteAccountData(deps, uid) {
   for (const path of [`users/${uid}`, `presence/${uid}`, `mapRefresh/${uid}`, `uploaders/${uid}`]) {
     await db.doc(path).delete();
   }
+  report.devices = await deleteQuery(db, db.collection('pushTokens').where('uid', '==', uid));
 
   // 7. lessons
   report.progress = await deleteQuery(db, db.collection('userProgress').where('userId', '==', uid));

@@ -13,6 +13,7 @@ import 'screens/admin/person_screen.dart';
 import 'screens/admin/requests_screen.dart';
 import 'screens/admin/sensitive_countries_screen.dart';
 import 'screens/delete_account_screen.dart';
+import 'services/push_service.dart';
 import 'screens/auth/account_state_screens.dart';
 import 'screens/auth/confirm_email_screen.dart';
 import 'screens/auth/forgot_password_screen.dart';
@@ -199,6 +200,9 @@ void main() async {
     );
     await dropEmulatorSession();
   }
+  // push notifications (off with the emulators); a tap opens the right screen
+  PushService.instance.openRoute = (route) => _router.push(route);
+  PushService.instance.start();
   runApp(const ProviderScope(child: MyApp()));
 }
 

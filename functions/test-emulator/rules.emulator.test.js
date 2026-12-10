@@ -131,8 +131,12 @@ test('accounts: everyone reads only their own (admins all); nobody writes', asyn
   await assertFails(updateDoc(doc(db(ADMIN), `accounts/${PENDING}`), { status: 'approved' }));
   await assertFails(setDoc(doc(db(id('new')), `accounts/${id('new')}`), { status: 'approved' }));
   await assertFails(deleteDoc(doc(db(ANA), `accounts/${ANA}`)));
-  // push tokens under the account (Phase 5): server only
   await assertFails(setDoc(doc(db(ANA), `accounts/${ANA}/tokens/t1`), { token: 'x' }));
+  // push devices: only through the functions; nobody reads tokens
+  await assertFails(setDoc(doc(db(ANA), 'pushTokens/t1'), { uid: ANA, token: 'x' }));
+  await assertFails(getDoc(doc(db(ADMIN), 'pushTokens/t1')));
+  await assertFails(getDocs(collection(db(ADMIN), 'pushTokens')));
+  await assertFails(getDocs(collection(db(ADMIN), '_pushOutbox')));
 });
 
 test('admin log: admins read, nobody writes', async () => {

@@ -37,10 +37,15 @@ service cloud.firestore {
     match /accounts/{uid} {
       allow read: if isMe(uid) || isAdmin();
       allow write: if false;
-      // push tokens and the like (Phase 5): written by the server too
       match /{sub=**} {
         allow read, write: if false;
       }
+    }
+
+    // Push devices (functions/accounts/push.js): only through registerPushToken /
+    // unregisterPushToken. The app never sees anyone's device tokens, not even its own.
+    match /pushTokens/{id} {
+      allow read, write: if false;
     }
 
     // Who did what to whom (functions/accounts): admins read it, nobody writes it.

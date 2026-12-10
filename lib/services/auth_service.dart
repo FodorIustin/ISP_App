@@ -2,6 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../config/policy.dart';
+import 'push_service.dart';
 
 /// Email + password accounts (docs/accounts.md). The account's status and role are
 /// kept by the server (functions/accounts); this only signs in and out and asks the
@@ -66,7 +67,11 @@ class AuthService {
   Future<void> sendPasswordReset(String email) =>
       _auth.sendPasswordResetEmail(email: email.trim());
 
-  Future<void> signOut() => _auth.signOut();
+  /// This phone stops receiving the person's notifications first (needs the sign-in).
+  Future<void> signOut() async {
+    await PushService.instance.forgetThisDevice();
+    await _auth.signOut();
+  }
 
   /// Delete my account: the password is checked again (Firebase re-sign-in, which the
   /// server requires from the last 5 minutes), then the server deletes everything.
