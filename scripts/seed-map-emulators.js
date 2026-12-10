@@ -36,6 +36,7 @@ const accountStore = req('./accounts/store');
 const { PASSWORD, ACCOUNTS } = require('./accounts-seed-data');
 // who the test teachers are and where (also checked by functions/test/seed_data.test.js)
 const { USERS, PRIVACY } = require('./map-seed-data');
+const { APP_SETTINGS, LESSONS } = require('./lessons-seed-data');
 const ONLINE = ['bg1', 'hu1', 'ro7', 'mn1']; // always online; Mongolia's must not show
 
 // New user ids on every run (login "ben" → id "ben-<run>"): a sign-in the app saved
@@ -63,6 +64,9 @@ async function main() {
 
   // config first: the public documents must never exist without it
   await db.doc('config/mapPrivacy').set(PRIVACY);
+  // the real lessons and settings (the same copy scripts/seed.js puts in production)
+  await db.doc('config/appSettings').set(APP_SETTINGS);
+  for (const [id, lesson] of Object.entries(LESSONS)) await db.doc(`lessons/${id}`).set(lesson);
   // the map's test teachers are approved members; then one account in each state
   const everyone = [
     ...USERS.map(([uid, name, country, countryCode, cityId]) =>

@@ -197,6 +197,38 @@ test('lessons and progress: members read; each writes only their own', async () 
   await assertFails(setDoc(doc(db(PENDING), `userProgress/${PENDING}_l1`), { userId: PENDING }));
 });
 
+test('the real lessons: an approved teacher reads one and answers; a pending person can\'t', async () => {
+  const { LESSONS } = require('../../scripts/lessons-seed-data');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    for (const [lessonId, lesson] of Object.entries(LESSONS)) await setDoc(doc(ctx.firestore(), `lessons/${lessonId}`), lesson);
+  });
+  // the Lessons tab's query (lib/services/lesson_service.dart getLessons)
+  const visible = (f) => getDocs(query(collection(f, 'lessons'), where('isVisible', '==', true)));
+  const list = await assertSucceeds(visible(db(BEN)));
+  assert.ok(list.docs.filter((d) => d.id.startsWith('lesson_')).length === 4, 'the 4 lessons');
+  await assertFails(visible(db(PENDING)));
+  await assertFails(visible(db(UNVERIFIED)));
+  await assertFails(visible(db(SUSPENDED)));
+  await assertFails(getDoc(doc(db(PENDING), 'lessons/lesson_1')));
+
+  // Ben opens lesson 1, reads to the end, answers question 1 (what the app writes)
+  const f = db(BEN);
+  const progress = doc(f, `userProgress/${BEN}_lesson_1`);
+  await assertSucceeds(getDoc(doc(f, 'lessons/lesson_1')));
+  await assertSucceeds(getDocs(query(collection(f, 'userAnswers'),
+    where('userId', '==', BEN), where('lessonId', '==', 'lesson_1'))));
+  await assertSucceeds(setDoc(progress, { userId: BEN, lessonId: 'lesson_1', progress: 1,
+    currentSection: 3, updatedAt: serverTimestamp() }, { merge: true }));
+  await assertSucceeds(setDoc(progress, { userId: BEN, lessonId: 'lesson_1', completed: true,
+    completedAt: serverTimestamp(), pointsAwarded: true }, { merge: true }));
+  await assertSucceeds(setDoc(doc(f, `userAnswers/${BEN}_lesson_1_0`), { userId: BEN, lessonId: 'lesson_1',
+    questionIndex: 0, isCorrect: true, pointsEarned: 20, answeredAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(f, `users/${BEN}`), { points: 30 }));
+  // and a pending person can't record progress or answers
+  await assertFails(setDoc(doc(db(PENDING), `userProgress/${PENDING}_lesson_1`), { userId: PENDING, lessonId: 'lesson_1' }));
+  await assertFails(setDoc(doc(db(PENDING), `userAnswers/${PENDING}_lesson_1_0`), { userId: PENDING, lessonId: 'lesson_1' }));
+});
+
 // ── chats ──────────────────────────────────────────────────────────────────
 
 const message = (sender, name, extra = {}) => ({
@@ -234,7 +266,7 @@ test('chats: starting one', async () => {
   await assertFails(setDoc(doc(db(ANA), `chats/${ANA}_x`),
     { type: 'direct', participantIds: [ANA, BEN] }), 'the id must be the two people');
   await assertFails(setDoc(doc(db(ANA), `chats/${id('room')}`), { type: 'global' }), 'no other rooms');
-  await assertSucceeds(setDoc(doc(db(ANA), 'chats/country_moldova'), { type: 'country', lastMessage: null }));
+  await assertSucceeds(setDoc(doc(db(ANA), `chats/country_${id('place')}`), { type: 'country', lastMessage: null }));
   await assertFails(setDoc(doc(db(PENDING), 'chats/country_chile'), { type: 'country' }));
   await assertFails(deleteDoc(doc(db(ANA), `chats/${DIRECT}`)));
   // the preview of the last message, and nothing else
