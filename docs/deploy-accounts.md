@@ -210,9 +210,12 @@ Database copy are free.
 app, which only shows Google.
 
 1. **Settings → Password policy** (check this first). If there is **no Password policy
-   tab**, or it asks you to "Upgrade to Identity Platform": **⏸ STOP and tell Claude.**
-   That upgrade can't be undone. If the tab is there: **Enforce: Require**, minimum
-   length **8**, tick **Require numeric character**, Save.
+   tab**, or it asks you to "Upgrade to Identity Platform": **do the upgrade** (decided
+   2026-12-18). It is free at our size (the free tier covers 50,000 monthly users with
+   email/password and Google), the project is already on Blaze, and the app and
+   functions need no change. It **can't be undone**. Afterwards the tab is there.
+   Then: **Enforce: Require**, minimum length **8**, tick **Require numeric
+   character**, Save.
    (The "at least one letter" rule can't be set here; the app checks it.)
 2. **Sign-in method → Add new provider → Email/Password**: enable **Email/Password**.
    Leave **Email link (passwordless sign-in)** off. Save.
@@ -226,7 +229,7 @@ app, which only shows Google.
 **It worked if:** the Sign-in method tab shows Email/Password **Enabled** and Google
 **Enabled**, and Password policy shows Require, 8, numeric.
 **Undo:** same screens: disable Email/Password, set the policy to Off, restore the
-template text.
+template text. (The Identity Platform upgrade stays; that is harmless.)
 
 ---
 
@@ -442,9 +445,12 @@ nothing) unless the 2 uids are exactly all the sign-ins there are, all Google.
 
 **⏸ STOP** if the listing now shows more than 2.
 
+**Then go straight on to step 13** (decided 2026-12-18): it runs the clean-up job by
+hand, so you don't wait for the night and C, D and E fit in one sitting.
+
 **Undo (before step 13):** `python3 scripts/clean-start.py --unmark UID_1 UID_2`.
-If you stop here, the job deletes them by itself at the next 03:15 UTC run, so unmark
-if you're pausing for longer.
+If you stop here anyway, the job deletes them by itself at the next 03:15 UTC run, so
+unmark if you're pausing for longer.
 
 ### Step 13. Delete them now, and check what is left
 
