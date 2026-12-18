@@ -190,3 +190,25 @@ test('isAdminEmail reads the list as it is now', async () => {
   assert.equal(await isAdminEmail(d, ''), false);
   assert.equal(await isAdminEmail(deps(), 'ana@example.com'), false, 'no list: nobody');
 });
+
+test('config/adminEmails: a promoted suspended person is recounted on the map; an approved one is not', async () => {
+  const recounted = [];
+  const extra = {
+    placeOf: (u) => ({ countryCode: (u && u.countryCode) || null, cityId: null }),
+    recountCountry: async (code) => { recounted.push(code); },
+  };
+  const d = {
+    ...deps({
+      'accounts/u1': account({ status: 'suspended' }),
+      'users/u1': { uid: 'u1', status: 'suspended', countryCode: 'PT' },
+      'accounts/u2': account({ email: 'bo@example.com', status: 'approved', role: 'teacher' }),
+      'users/u2': { uid: 'u2', status: 'approved', countryCode: 'RO' },
+    }, {
+      u1: { uid: 'u1', email: 'ana@example.com', emailVerified: true },
+      u2: { uid: 'u2', email: 'bo@example.com', emailVerified: true },
+    }),
+    ...extra,
+  };
+  await applyAdminEmails(d, { emails: ['ana@example.com', 'bo@example.com'] });
+  assert.deepEqual(recounted, ['PT'], 'only the one who was not approved before');
+});

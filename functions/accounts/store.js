@@ -47,6 +47,8 @@ async function writeLog(deps, entry) {
  * checked in Firebase Auth that the email is confirmed. Works from any status, so an
  * emergency admin who was suspended gets back in.
  * Creates the public profile if the person was never approved before.
+ * Someone who was not approved before appears on the map at once: their country is
+ * recounted, as when an admin approves someone (deps.recountCountry, deps.placeOf).
  * → 'promoted' | 'already-admin' | 'no-sign-up' (no account: they never finished
  *   signing up in the app, so there is no profile and no consent to build on)
  */
@@ -66,9 +68,15 @@ async function promoteToAdmin(deps, uid, via) {
     if (!account.approvedAt) change.approvedAt = deps.timestamp();
     tx.update(accountRef(deps, uid), change);
 
-    if (user.exists) tx.update(userRef(deps, uid), { status: L.STATUS.APPROVED });
-    else tx.set(userRef(deps, uid), L.newPublicProfile(uid, account, deps.timestamp()));
-    return { outcome: 'promoted', name, from: account.status };
+    let place;
+    if (user.exists) {
+      tx.update(userRef(deps, uid), { status: L.STATUS.APPROVED });
+      place = user.data();
+    } else {
+      place = L.newPublicProfile(uid, account, deps.timestamp());
+      tx.set(userRef(deps, uid), place);
+    }
+    return { outcome: 'promoted', name, from: account.status, place };
   });
 
   if (result.outcome === 'promoted') {
@@ -76,6 +84,15 @@ async function promoteToAdmin(deps, uid, via) {
     await writeLog(deps, L.logEntry('make_admin', null, { uid, name: result.name },
       { via, from: result.from }));
     deps.log(`accounts: ${uid} is now an approved admin (${via}, was ${result.from})`);
+    // newly approved → on the map now, not at the next hourly recount
+    if (result.from !== L.STATUS.APPROVED && deps.recountCountry && deps.placeOf) {
+      const code = deps.placeOf(result.place).countryCode;
+      try {
+        if (code) await deps.recountCountry(code);
+      } catch (e) {
+        deps.log(`accounts: map recount for ${uid} failed (the hourly one will do it)`, e);
+      }
+    }
   }
   return result.outcome;
 }

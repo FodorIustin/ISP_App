@@ -122,6 +122,37 @@ test('syncMyAccount: an email on config/adminEmails → approved admin at once',
   assert.equal(logOf(d)[0].action, 'make_admin');
 });
 
+test('syncMyAccount: an admin from config/adminEmails is on the map at once', async () => {
+  const recounted = [];
+  const d = {
+    ...deps({
+      'accounts/u1': account({ status: 'unverified' }),
+      'config/adminEmails': { emails: ['ana@example.com'] },
+    }, { u1: { email: 'ana@example.com', emailVerified: true } }),
+    placeOf: (u) => ({ countryCode: (u && u.countryCode) || null, cityId: null }),
+    recountCountry: async (code) => { recounted.push(code); },
+  };
+  await syncMyAccount(auth('u1'), d);
+  assert.deepEqual(recounted, ['RO'], 'their country, from the new public profile');
+
+  // already an admin: nothing changes on the map
+  await syncMyAccount(auth('u1'), d);
+  assert.deepEqual(recounted, ['RO']);
+});
+
+test('syncMyAccount: a failed map recount does not undo the promotion', async () => {
+  const d = {
+    ...deps({
+      'accounts/u1': account({ status: 'unverified' }),
+      'config/adminEmails': { emails: ['ana@example.com'] },
+    }, { u1: { email: 'ana@example.com', emailVerified: true } }),
+    placeOf: () => ({ countryCode: 'RO', cityId: null }),
+    recountCountry: async () => { throw new Error('boom'); },
+  };
+  assert.deepEqual(await syncMyAccount(auth('u1'), d), { status: 'approved' });
+  assert.equal(d.db.data['accounts/u1'].role, 'admin');
+});
+
 test('syncMyAccount: an emergency admin who was suspended gets back in', async () => {
   const d = deps({
     'accounts/u1': account({ status: 'suspended', role: 'leader' }),
