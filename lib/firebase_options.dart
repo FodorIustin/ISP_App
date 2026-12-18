@@ -60,11 +60,11 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyDaKjIJODOw-PDqQaPvvLEfS9qc5vfVHr8',
-    appId: '1:30164116362:ios:9ed8779544abf7b10b5e73',
+    appId: '1:30164116362:ios:f29abc3c2c9402da0b5e73',
     messagingSenderId: '30164116362',
     projectId: 'ispapp-9f09d',
     storageBucket: 'ispapp-9f09d.firebasestorage.app',
-    iosBundleId: 'com.example.myApp',
+    iosBundleId: 'com.iustinfodor.isapp',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(

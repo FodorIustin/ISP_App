@@ -25,7 +25,7 @@
       "ios": {
         "default": {
           "projectId": "ispapp-9f09d",
-          "appId": "1:30164116362:ios:9ed8779544abf7b10b5e73",
+          "appId": "1:30164116362:ios:f29abc3c2c9402da0b5e73",
           "uploadDebugSymbols": false,
           "fileOutput": "ios/Runner/GoogleService-Info.plist"
         }
