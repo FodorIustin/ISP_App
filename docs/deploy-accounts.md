@@ -1,7 +1,7 @@
 # Switch-over: accounts, approval and push (Milestone 1) — checklist
 
 How the real project `ispapp-9f09d` goes from the current app (Google sign-in, open
-rules) to accounts with admin approval (`docs/accounts.md`). **Nothing here has been run.**
+rules) to accounts with admin approval (`docs/accounts.md`). **Run on 2026-12-18.**
 Follow it top to bottom; each step says where it runs, what to do, what it does, how you
 know it worked, and how to undo it.
 
@@ -214,7 +214,7 @@ app, which only shows Google.
    2026-12-18). It is free at our size (the free tier covers 50,000 monthly users with
    email/password and Google), the project is already on Blaze, and the app and
    functions need no change. It **can't be undone**. Afterwards the tab is there.
-   Then: **Enforce: Require**, minimum length **8**, tick **Require numeric
+   (On 2026-12-18 the policy could be set without the upgrade.) Then: **Enforce: Require**, minimum length **8**, tick **Require numeric
    character**, Save.
    (The "at least one letter" rule can't be set here; the app checks it.)
 2. **Sign-in method → Add new provider → Email/Password**: enable **Email/Password**.
@@ -316,16 +316,21 @@ ticked.
 **Where:** Cloud Shell (session block first).
 **What it does:** the functions run as `isp-functions`. To set roles in sign-ins, list
 and delete accounts, it needs **Firebase Authentication Admin**. To send push it needs
-**Firebase Cloud Messaging API Admin**.
+**Firebase Cloud Messaging API Admin**. To remove a deleted person's "online" entry it
+needs **Firebase Realtime Database Admin** (missed in the first version of this
+checklist: without it every account deletion stops after the sign-in; found and fixed
+on 2026-12-18).
 
 ```bash
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$FN_SA" \
   --role roles/firebaseauth.admin --condition None
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$FN_SA" \
   --role roles/firebasecloudmessaging.admin --condition None
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$FN_SA" \
+  --role roles/firebasedatabase.admin --condition None
 ```
 
-**It worked if:** this lists both roles, next to the ones it already had
+**It worked if:** this lists the three roles, next to the ones it already had
 (`datastore.user`, `eventarc.eventReceiver`):
 
 ```bash
@@ -333,7 +338,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten="bindings[].members" \
   --filter="bindings.members:serviceAccount:$FN_SA" --format="value(bindings.role)"
 ```
 
-**Undo:** the same two commands with `remove-iam-policy-binding` instead of
+**Undo:** the same three commands with `remove-iam-policy-binding` instead of
 `add-iam-policy-binding`.
 
 ### Step 9. Deploy functions, rules, Realtime Database rules and the index
